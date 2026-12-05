@@ -1,344 +1,223 @@
 # Voltaire-Effect Services Reference
 
-Complete reference for all voltaire-effect services.
+Verified reference for `Transport`, `Provider`, `Signer`, `Account`, `NonceManager`, `Chain`, `Ens`, `Crypto`, and `Streams` in `voltaire-effect` (v2 / Effect 4).
 
-## Provider Service
+## Providers & Transports
 
-JSON-RPC provider for blockchain read operations.
-
-### Creating Providers
+### One-Line Providers
 
 ```typescript
-import { Provider } from 'voltaire-effect';
-
-// HTTP provider (most common)
-const httpProvider = Provider.http("https://eth.llamarpc.com");
-
-// WebSocket provider (for subscriptions)
-const wsProvider = Provider.websocket("wss://eth.llamarpc.com");
-
-// With configuration
-const configuredProvider = Provider.http("https://...", {
-  timeout: 30000,      // Request timeout in ms
-  retries: 3,          // Auto-retry count
-  retryDelay: 1000,    // Delay between retries
-  batchSize: 100,      // Max batch request size
-  headers: {           // Custom headers
-    "Authorization": "Bearer ..."
-  }
-});
-
-// IPC provider (local node)
-const ipcProvider = Provider.ipc("/path/to/geth.ipc");
-```
-
-### Provider Methods
-
-```typescript
-import { Effect } from 'effect';
 import {
-  getBalance,
-  getBlockNumber,
-  getBlock,
-  getTransaction,
-  getTransactionReceipt,
-  call,
-  estimateGas,
-  getCode,
-  getStorageAt,
-  getLogs,
-  getGasPrice,
-  getMaxPriorityFeePerGas
+  HttpProvider,
+  FallbackProvider,
+  CustomProvider,
+  TestProvider,
+  HttpTransport,
 } from 'voltaire-effect';
 
-// All methods return Effect<A, ProviderError, Provider>
+// HTTP JSON-RPC provider
+const http = HttpProvider("https://eth.llamarpc.com");
 
-// Account queries
-const balance = getBalance(address);
-const nonce = getTransactionCount(address);
-const code = getCode(address);
+// Automatic failover across multiple transports
+const fallback = FallbackProvider([
+  HttpTransport("https://rpc-primary.example"),
+  HttpTransport("https://rpc-backup.example"),
+]);
 
-// Block queries
-const blockNumber = getBlockNumber();
-const block = getBlock(blockNumber);
-const blockWithTxs = getBlock(blockNumber, { includeTransactions: true });
+// EIP-1193 browser wallet provider (window.ethereum)
+const injected = CustomProvider(window.ethereum);
 
-// Transaction queries
-const tx = getTransaction(txHash);
-const receipt = getTransactionReceipt(txHash);
-
-// Contract interaction
-const result = call({
-  to: contractAddress,
-  data: calldata
+// Deterministic unit-test mock provider
+const mock = TestProvider({
+  eth_blockNumber: () => "0x1234",
 });
-
-const gasEstimate = estimateGas({
-  from: sender,
-  to: recipient,
-  value: amount
-});
-
-// Storage
-const slot = getStorageAt(address, Bytes32.from("0x0"));
-
-// Logs
-const logs = getLogs({
-  address: contractAddress,
-  topics: [transferTopic],
-  fromBlock: 1000000n,
-  toBlock: 'latest'
-});
-
-// Gas prices
-const gasPrice = getGasPrice();
-const priorityFee = getMaxPriorityFeePerGas();
 ```
 
-### Using Provider in Effects
+### Batching, Rate Limiting, and Recording Transports
 
 ```typescript
-import { Effect } from 'effect';
-import { Provider, getBalance, getBlockNumber } from 'voltaire-effect';
+import {
+  BatchTransport,
+  RateLimitedTransport,
+  RecordingTransport,
+  RecordedTransport,
+} from 'voltaire-effect/transport';
+```
 
-const myEffect = Effect.gen(function* () {
-  const balance = yield* getBalance(myAddress);
-  const block = yield* getBlockNumber();
-  return { balance, block };
-});
+- `BatchTransport`: Collapses concurrent RPC calls into JSON-RPC 2.0 batches via Effect 4 `RequestResolver`.
+- `RateLimitedTransport`: Enforces client-side request pacing.
+- `RecordingTransport` / `RecordedTransport`: Capture and replay deterministic JSON-RPC transcripts in tests.
 
-// Provide the provider
-const result = await Effect.runPromise(
-  myEffect.pipe(
-    Effect.provide(Provider.http("https://eth.llamarpc.com"))
-  )
+### Per-Effect Config Overrides (`Context.Reference`)
+
+```typescript
+import {
+  getBalance,
+  withRpcTimeout,
+  withRpcRetry,
+  withRpcTracing,
+  withRpcHooks,
+  withoutRpcRetry,
+} from 'voltaire-effect';
+
+const balanced = getBalance(address).pipe(
+  withRpcTimeout("15 seconds"),
+  withRpcRetry({ maxRetries: 4 }),
+  withRpcTracing(true)
 );
 ```
 
-## Signer Service
+### Provider Actions
 
-Transaction signing service for write operations.
+All provider actions return `Effect<A, ..., Transport>`:
+
+```typescript
+import {
+  getChainId,
+  getBlockNumber,
+  getBalance,
+  getCode,
+  getStorageAt,
+  getTransactionCount,
+  getGasPrice,
+  getMaxPriorityFeePerGas,
+  getBlobBaseFee,
+  getFeeHistory,
+  estimateFeesPerGas,
+  call,
+  estimateGas,
+  getBlock,
+  getBlockReceipts,
+  getTransaction,
+  getTransactionReceipt,
+  waitForTransactionReceipt,
+  getLogs,
+  sendRawTransaction,
+  simulateCalls,
+} from 'voltaire-effect';
+```
+
+## Signer, Account & NonceManager
 
 ### Creating Signers
 
 ```typescript
-import { Signer } from 'voltaire-effect';
-import * as PrivateKey from '@tevm/voltaire/PrivateKey';
-
-// From private key
-const pkSigner = Signer.fromPrivateKey(
-  PrivateKey.from("0x...")
-);
-
-// From mnemonic (BIP-39)
-const mnemonicSigner = Signer.fromMnemonic(
-  "word1 word2 ... word12",
-  "m/44'/60'/0'/0/0"  // derivation path
-);
-
-// From mnemonic with passphrase
-const passphraseSigner = Signer.fromMnemonic(
-  "word1 word2 ... word12",
-  "m/44'/60'/0'/0/0",
-  "my-passphrase"
-);
-
-// HD wallet with multiple accounts
-const hdSigner = Signer.hd({
-  mnemonic: "word1 word2 ... word12",
-  basePath: "m/44'/60'/0'/0",
-  accounts: 10  // derive 10 accounts
-});
-```
-
-### Signer Methods
-
-```typescript
+import { Layer } from 'effect';
 import {
-  sendTransaction,
-  signMessage,
-  signTypedData,
-  getAddress
+  HttpProvider,
+  Signer,
+  SignerFromPrivateKey,
+  SignerFromMnemonic,
+  SignerLive,
+  LocalAccount,
+  MnemonicAccount,
+  JsonRpcAccount,
+  NonceManagerLive,
 } from 'voltaire-effect';
 
-// Get signer address
-const address = getAddress();
+const ProviderLayer = HttpProvider("https://eth.llamarpc.com");
 
-// Send transaction
-const txHash = sendTransaction({
-  to: recipient,
-  value: amount,
-  gasLimit: 21000n
-});
-
-// Sign message (EIP-191)
-const signature = signMessage("Hello World");
-
-// Sign typed data (EIP-712)
-const typedSig = signTypedData({
-  domain: { name: "MyApp", version: "1", chainId: 1n },
-  types: { Order: [...] },
-  message: orderData
-});
-```
-
-### Using Signer in Effects
-
-```typescript
-import { Effect, Layer } from 'effect';
-import { Provider, Signer, sendTransaction } from 'voltaire-effect';
-
-const sendEth = Effect.gen(function* () {
-  const txHash = yield* sendTransaction({
-    to: recipient,
-    value: Uint256.from(1000000000000000000n) // 1 ETH
-  });
-  return txHash;
-});
-
-// Provide both provider and signer
-const AppLayer = Layer.mergeAll(
-  Provider.http("https://eth.llamarpc.com"),
-  Signer.fromPrivateKey(privateKey)
+// Private key signer layer
+const PkSignerLayer = SignerFromPrivateKey("0x...").pipe(
+  Layer.provideMerge(ProviderLayer)
 );
 
-const result = await Effect.runPromise(
-  sendEth.pipe(Effect.provide(AppLayer))
-);
+// BIP-39 mnemonic signer layer
+const MnemonicLayer = SignerFromMnemonic("word1 word2 ... word12", {
+  path: "m/44'/60'/0'/0/0",
+  passphrase: "",
+}).pipe(Layer.provideMerge(ProviderLayer));
 ```
 
-## Contract Registry
-
-Dependency injection for pre-configured contracts.
-
-### Creating a Registry
-
-```typescript
-import { makeContractRegistry } from 'voltaire-effect';
-
-const Contracts = makeContractRegistry({
-  usdc: { abi: erc20Abi, address: usdcAddress },
-  weth: { abi: wethAbi, address: wethAddress },
-  uniswapRouter: { abi: uniswapRouterAbi, address: routerAddress },
-});
-```
-
-### Using in Effects
+### Using `Signer` in Effects
 
 ```typescript
 import { Effect } from 'effect';
+import { Signer } from 'voltaire-effect';
 
-const swap = Effect.gen(function* () {
-  const contracts = yield* Contracts.Service;
-
-  // Approve USDC
-  yield* contracts.usdc.write.approve(
-    contracts.uniswapRouter.address,
-    amount
-  );
-
-  // Execute swap
-  const txHash = yield* contracts.uniswapRouter.write.swapExactTokensForTokens(
-    amountIn,
-    amountOutMin,
-    path,
-    recipient,
-    deadline
-  );
-
-  return txHash;
-});
-
-// Run with layer
-await Effect.runPromise(
-  swap.pipe(
-    Effect.provide(Contracts.layer),
-    Effect.provide(Provider.http("...")),
-    Effect.provide(Signer.fromPrivateKey(pk))
-  )
-);
-```
-
-## KeccakService
-
-Hashing service (typically provided automatically).
-
-```typescript
-import { KeccakService, keccak256 } from 'voltaire-effect';
-
-const hash = keccak256(data);
-// Effect<Keccak256Hash, never, KeccakService>
-```
-
-## Secp256k1Service
-
-Cryptographic operations service.
-
-```typescript
-import { Secp256k1Service, sign, verify, recover } from 'voltaire-effect';
-
-const signature = sign(messageHash, privateKey);
-const isValid = verify(messageHash, signature, publicKey);
-const recoveredPubKey = recover(messageHash, signature);
-```
-
-## RlpService
-
-RLP encoding/decoding service.
-
-```typescript
-import { RlpService, rlpEncode, rlpDecode } from 'voltaire-effect';
-
-const encoded = rlpEncode(data);
-const decoded = rlpDecode(encoded);
-```
-
-## Combining Services
-
-```typescript
-import { Effect, Layer } from 'effect';
-import { Provider, Signer, makeContractRegistry } from 'voltaire-effect';
-
-const Contracts = makeContractRegistry({
-  usdc: { abi: erc20Abi, address: usdcAddress },
-});
-
-// Build the full application layer
-const AppLayer = Layer.mergeAll(
-  // Provider for reads
-  Provider.http("https://eth.llamarpc.com"),
-
-  // Signer for writes
-  Signer.fromPrivateKey(privateKey),
-
-  // Contracts
-  Contracts.layer
-);
-
-// All effects can now access all services
-const complexOperation = Effect.gen(function* () {
-  const contracts = yield* Contracts.Service;
-  const balance = yield* contracts.usdc.read.balanceOf(myAddress);
-  // ... more operations
-}).pipe(Effect.provide(AppLayer));
-```
-
-## Service Scoping
-
-```typescript
-import { Effect, Layer, Scope } from 'effect';
-
-// Scoped provider (auto-cleanup)
-const ScopedProvider = Provider.http("...", {
-  // Will be cleaned up when scope ends
-});
-
-// Use with scope
-const program = Effect.scoped(
+const sendEth = (to: `0x${string}`, value: bigint) =>
   Effect.gen(function* () {
-    // Provider is available here
-    const balance = yield* getBalance(address);
-    return balance;
-  }).pipe(Effect.provide(ScopedProvider))
+    const signer = yield* Signer;
+
+    // Sign EIP-191 message
+    const sig = yield* signer.signMessage("Hello from Voltaire-Effect");
+
+    // Prepare, sign, send, and wait for receipt
+    const { hash, receipt } = yield* signer.sendTransactionAndWait({
+      to,
+      value,
+    });
+
+    return { from: signer.address, sig, hash, receipt };
+  });
+```
+
+`Signer` also exposes `signTypedData`, `prepareTransaction`, `signTransaction`, `sendTransaction`, `prepareAuthorization` (EIP-7702), and `deployContract`.
+
+## Chains, ENS & Standards
+
+```typescript
+import {
+  mainnet,
+  sepolia,
+  hoodi,
+  optimism,
+  arbitrum,
+  base,
+  polygon,
+  EnsLive,
+  getEnsAddress,
+  getEnsName,
+  ERC20_ABI,
+  ERC721_ABI,
+  ERC1155_ABI,
+  ERC165_ABI,
+} from 'voltaire-effect';
+
+const vitalik = getEnsAddress("vitalik.eth").pipe(
+  Effect.provide(EnsLive),
+  Effect.provide(HttpProvider("https://eth.llamarpc.com"))
 );
+```
+
+## Crypto Services (`voltaire-effect/crypto`)
+
+Provide `CryptoLive` (or individual layers like `KeccakLive`, `Secp256k1Live`, `Eip712Live`, `Bip39Live`, `HdWalletLive`) for pure dependency-injected cryptography:
+
+```typescript
+import { Effect } from 'effect';
+import { CryptoLive, KeccakService, Secp256k1Service } from 'voltaire-effect';
+
+const program = Effect.gen(function* () {
+  const keccak = yield* KeccakService;
+  const secp = yield* Secp256k1Service;
+  // Use injected crypto services
+  return { keccak, secp };
+}).pipe(Effect.provide(CryptoLive));
+```
+
+## Reorg-Aware Streams (`voltaire-effect/streams`)
+
+```typescript
+import { Stream } from 'effect';
+import {
+  watchBlocks,
+  backfillLogs,
+  watchLogs,
+  watchTransactionStatus,
+} from 'voltaire-effect/streams';
+
+// Emits BlockStreamEvent.Added or BlockStreamEvent.Reorg
+const blockStream = watchBlocks({
+  pollingInterval: "2 seconds",
+  maxReorgDepth: 64,
+});
+
+// Adaptive chunk-halving historical log backfill
+const historicalLogs = backfillLogs({
+  fromBlock: 19_000_000n,
+  toBlock: 19_010_000n,
+  chunkSize: 1_000n,
+  address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+});
 ```

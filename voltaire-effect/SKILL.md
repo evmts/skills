@@ -1,50 +1,52 @@
 ---
 name: voltaire-effect
 description: >
-  Effect.ts integration for Voltaire with typed errors, services (Provider, Signer),
-  and contract patterns. Use for composable blockchain operations with full type safety.
+  Effect 4 integration for Voltaire with typed errors, Transport/Provider/Signer services,
+  Contract & makeContractRegistry patterns, Multicall3, ENS, and reorg-aware streams.
+  Use for composable, dependency-injected blockchain workflows with full type safety.
 license: MIT
 compatibility: Claude Code, Codex, Amp, Cursor
 metadata:
   author: TEVM
-  version: "1.0"
-  docs: https://voltaire-effect.tevm.sh
-  github: https://github.com/evmts/voltaire-effect
+  version: "2.0"
+  docs: https://voltaire.tevm.sh
+  github: https://github.com/evmts/voltaire
 ---
 
 # Voltaire-Effect
 
-Effect.ts integration for Voltaire with typed errors, dependency injection, and composable operations.
+Effect 4 integration for [`@tevm/voltaire`](https://voltaire.tevm.sh) with typed errors, one-line providers, `RequestResolver` RPC batching, `Signer` + atomic `NonceManager`, type-safe `Contract` / `makeContractRegistry`, and reorg-aware streams.
 
 ## When to Use
 
-- **Use voltaire-effect**: Provider calls, contract interactions, typed errors, composable operations
-- **Use voltaire**: Raw encoding/decoding, transaction building without providers
+- **Use `voltaire-effect`**: JSON-RPC providers/transports, contract reads/writes/events, signers, Multicall3, ENS, typed error handling, retries, timeouts, and reorg-aware streams with Effect 4.
+- **Use `voltaire`**: Low-level primitive construction, ABI/RLP encoding, and pure crypto without Effect services.
 
 ## Installation
 
 ```bash
 npm install voltaire-effect effect @tevm/voltaire
+# or
+pnpm add voltaire-effect effect @tevm/voltaire
 ```
 
 ## Core Concept: Typed Effects
 
 Every operation returns `Effect<A, E, R>`:
-- `A` - Success value type
-- `E` - Typed error union
-- `R` - Required services/dependencies
+- `A` — Success value type
+- `E` — Typed error union (`TransportError`, `RpcError`, `ContractRevertError`, `InvalidAddressError`, etc.)
+- `R` — Required services (`Transport`, `Signer`, `Ens`, `KeccakService`, etc.)
 
 ```typescript
 import { Effect } from 'effect';
-import { Provider, getBalance } from 'voltaire-effect';
+import { HttpProvider, getBalance } from 'voltaire-effect';
 
-// Effect<Uint256, ProviderError | InvalidAddressError, Provider>
-const balanceEffect = getBalance(address);
+// Effect<bigint, RpcTransportError | ProviderDecodeError | InvalidAddressError | InvalidUintError, Transport>
+const balanceEffect = getBalance("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
 
-// Run with provider
-const result = await Effect.runPromise(
+const balance = await Effect.runPromise(
   balanceEffect.pipe(
-    Effect.provide(Provider.http("https://eth.llamarpc.com"))
+    Effect.provide(HttpProvider("https://eth.llamarpc.com"))
   )
 );
 ```
@@ -53,261 +55,152 @@ const result = await Effect.runPromise(
 
 ### Contract Registry (Recommended)
 
-Pre-configure contracts for reuse:
+Pre-configure named contracts (fixed instances with `address`, and factories without `address`):
 
 ```typescript
-import { makeContractRegistry, Contract } from 'voltaire-effect';
-import * as Address from '@tevm/voltaire/Address';
+import { Effect } from 'effect';
+import {
+  ERC20_ABI,
+  HttpProvider,
+  makeContractRegistry,
+} from 'voltaire-effect';
 
-// Define contract registry
-const contracts = makeContractRegistry({
-  usdc: Contract.fromAbi({
-    abi: erc20Abi,
-    address: Address.from("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48")
-  }),
-  weth: Contract.fromAbi({
-    abi: wethAbi,
-    address: Address.from("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2")
-  })
+const Contracts = makeContractRegistry({
+  USDC: {
+    abi: ERC20_ABI,
+    address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+  },
+  ERC20: {
+    abi: ERC20_ABI, // No address -> factory with .at(address)
+  },
 });
 
-// Use in effects
-const getUsdcBalance = (owner: Address) =>
-  contracts.usdc.read.balanceOf(owner);
-
-const approveWeth = (spender: Address, amount: Uint256) =>
-  contracts.weth.write.approve(spender, amount);
+const getBalances = (user: `0x${string}`) =>
+  Effect.gen(function* () {
+    const { USDC, ERC20 } = yield* Contracts.Service;
+    const weth = yield* ERC20.at("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+    const [usdcBal, wethBal] = yield* Effect.all([
+      USDC.read.balanceOf(user),
+      weth.read.balanceOf(user),
+    ], { concurrency: 2 });
+    return { usdcBal, wethBal };
+  }).pipe(
+    Effect.provide(Contracts.layer),
+    Effect.provide(HttpProvider("https://eth.llamarpc.com"))
+  );
 ```
 
 ### Ad-hoc Contract
 
-For one-off contract interactions:
+`Contract(address, abi)` returns an `Effect<ContractInstance<TAbi>, InvalidAddressError>`:
 
 ```typescript
-import { Contract } from 'voltaire-effect';
-
-const token = Contract.fromAbi({
-  abi: erc20Abi,
-  address: tokenAddress
-});
-
-// Read call
-const balance = token.read.balanceOf(owner);
-
-// Write call (requires Signer)
-const transfer = token.write.transfer(recipient, amount);
-```
-
-### Factory Pattern (No Address)
-
-For deploying or interacting with multiple instances:
-
-```typescript
-const ERC20Factory = Contract.factory({
-  abi: erc20Abi
-});
-
-// Create instance with address
-const usdc = ERC20Factory.attach(usdcAddress);
-const dai = ERC20Factory.attach(daiAddress);
-```
-
-## Services
-
-### Provider
-
-JSON-RPC provider for read operations:
-
-```typescript
-import { Provider } from 'voltaire-effect';
-
-// HTTP provider
-const httpProvider = Provider.http("https://eth.llamarpc.com");
-
-// WebSocket provider
-const wsProvider = Provider.websocket("wss://eth.llamarpc.com");
-
-// With options
-const provider = Provider.http("https://...", {
-  timeout: 30000,
-  retries: 3
-});
-```
-
-### Signer
-
-Transaction signing service:
-
-```typescript
-import { Signer } from 'voltaire-effect';
-import * as PrivateKey from '@tevm/voltaire/PrivateKey';
-
-// From private key
-const signer = Signer.fromPrivateKey(
-  PrivateKey.from("0x...")
-);
-
-// From mnemonic
-const signer = Signer.fromMnemonic(
-  "word1 word2 ... word12",
-  "m/44'/60'/0'/0/0"
-);
-```
-
-### Contract Registry
-
-Dependency injection for contracts:
-
-```typescript
-import { makeContractRegistry } from 'voltaire-effect';
 import { Effect } from 'effect';
+import { Contract, ERC20_ABI, HttpProvider } from 'voltaire-effect';
 
-const Contracts = makeContractRegistry({
-  usdc: { abi: erc20Abi, address: usdcAddress },
-  weth: { abi: wethAbi, address: wethAddress },
-  uniswap: { abi: uniswapAbi, address: uniswapAddress },
-});
+const program = Effect.gen(function* () {
+  const usdc = yield* Contract(
+    "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    ERC20_ABI
+  );
+  const balance = yield* usdc.read.balanceOf("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+  return balance;
+}).pipe(Effect.provide(HttpProvider("https://eth.llamarpc.com")));
+```
 
-// Use in effects
-const swap = Effect.gen(function* () {
-  const contracts = yield* Contracts.Service;
-  yield* contracts.usdc.write.approve(uniswapAddress, amount);
-  yield* contracts.uniswap.write.swap(params);
-}).pipe(Effect.provide(Contracts.layer));
+## Services & Layers
+
+### Providers & Transports
+
+```typescript
+import {
+  HttpProvider,
+  FallbackProvider,
+  TestProvider,
+  withRpcTimeout,
+  withRpcRetry,
+} from 'voltaire-effect';
+
+const MainnetProvider = HttpProvider("https://eth.llamarpc.com");
+
+// Per-effect config overrides via Effect 4 Context.Reference
+const resilientCall = getBalance(address).pipe(
+  withRpcTimeout("10 seconds"),
+  withRpcRetry({ maxRetries: 3 })
+);
+```
+
+### Signers
+
+```typescript
+import { Layer } from 'effect';
+import {
+  HttpProvider,
+  SignerFromPrivateKey,
+  SignerFromMnemonic,
+} from 'voltaire-effect';
+
+const ProviderLayer = HttpProvider("https://eth.llamarpc.com");
+
+// SignerFromPrivateKey requires Transport, so compose with Layer.provideMerge
+const SignerLayer = SignerFromPrivateKey("0x...").pipe(
+  Layer.provideMerge(ProviderLayer)
+);
+
+const MnemonicSignerLayer = SignerFromMnemonic("word1 word2 ... word12", {
+  path: "m/44'/60'/0'/0/0",
+}).pipe(Layer.provideMerge(ProviderLayer));
 ```
 
 ## Typed Errors
 
-All errors are typed and can be pattern matched:
+All errors are `YieldableError` classes with `_tag` for `Effect.catchTag`:
 
 ```typescript
 import { Effect } from 'effect';
 import {
-  ProviderError,
-  ContractError,
-  InsufficientFundsError,
-  RevertError
-} from 'voltaire-effect';
+  ContractRevertError,
+  ContractWriteError,
+  TransportError,
+  RpcError,
+} from 'voltaire-effect/errors';
 
-const safeTransfer = transfer(recipient, amount).pipe(
-  Effect.catchTag("InsufficientFundsError", (e) =>
-    Effect.fail(new UserFriendlyError(`Not enough balance: ${e.required}`))
+const safeCall = usdc.simulate.transfer(recipient, amount).pipe(
+  Effect.catchTag("ContractRevertError", (e) =>
+    Effect.fail(new Error(`Contract reverted: ${e.message}`))
   ),
-  Effect.catchTag("RevertError", (e) =>
-    Effect.fail(new UserFriendlyError(`Contract reverted: ${e.reason}`))
-  ),
-  Effect.catchTag("ProviderError", (e) =>
-    Effect.retry({ times: 3, schedule: Schedule.exponential(1000) })
+  Effect.catchTag("ContractCallError", (e) =>
+    Effect.fail(new Error(`Call failed: ${e.message}`))
   )
 );
 ```
 
-## Composability
+## Subpath Exports
 
-### Retry Logic
-
-```typescript
-import { Effect, Schedule } from 'effect';
-
-const robustCall = getBalance(address).pipe(
-  Effect.retry({
-    times: 5,
-    schedule: Schedule.exponential("100 millis")
-  })
-);
-```
-
-### Timeout
-
-```typescript
-const timedCall = getBalance(address).pipe(
-  Effect.timeout("10 seconds")
-);
-```
-
-### Parallel Execution
-
-```typescript
-const [balance1, balance2, balance3] = await Effect.runPromise(
-  Effect.all([
-    getBalance(addr1),
-    getBalance(addr2),
-    getBalance(addr3)
-  ], { concurrency: 3 })
-);
-```
-
-### Sequential with Dependencies
-
-```typescript
-const approveAndTransfer = Effect.gen(function* () {
-  yield* token.write.approve(spender, amount);
-  yield* token.write.transferFrom(owner, recipient, amount);
-});
-```
-
-## Complete Example
-
-```typescript
-import { Effect, Layer } from 'effect';
-import {
-  Provider,
-  Signer,
-  makeContractRegistry,
-  Contract
-} from 'voltaire-effect';
-import * as Address from '@tevm/voltaire/Address';
-import * as Uint256 from '@tevm/voltaire/Uint256';
-
-// Setup contracts
-const contracts = makeContractRegistry({
-  usdc: Contract.fromAbi({
-    abi: erc20Abi,
-    address: Address.from("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48")
-  })
-});
-
-// Define operation
-const transferUsdc = (to: Address, amount: Uint256) =>
-  Effect.gen(function* () {
-    const balance = yield* contracts.usdc.read.balanceOf(myAddress);
-
-    if (Uint256.lt(balance, amount)) {
-      return yield* Effect.fail(new InsufficientFundsError({ required: amount, available: balance }));
-    }
-
-    const txHash = yield* contracts.usdc.write.transfer(to, amount);
-    return txHash;
-  });
-
-// Setup layers
-const MainLayer = Layer.mergeAll(
-  Provider.http("https://eth.llamarpc.com"),
-  Signer.fromPrivateKey(privateKey)
-);
-
-// Run
-const result = await Effect.runPromise(
-  transferUsdc(recipient, amount).pipe(
-    Effect.provide(MainLayer)
-  )
-);
-```
+- `voltaire-effect` — Top-level barrel
+- `voltaire-effect/errors` — Typed error classes (`TransportError`, `RpcError`, `ContractRevertError`, `ContractCallError`, `ContractWriteError`, `SignerError`, `InvalidAddressError`, etc.)
+- `voltaire-effect/primitives` — Effect Schemas & constructors (`Address`, `Hex`, `Hash`, `Uint`, `Unit`, `Signature`, `Abi`, `Transaction`, `Siwe`)
+- `voltaire-effect/crypto` — `CryptoLive`, `KeccakService`, `Secp256k1Service`, `Eip712Service`, `Bip39`, `HdWalletService`
+- `voltaire-effect/transport` — `Transport`, `HttpTransport`, `BatchTransport`, `FallbackTransport`, `RateLimitedTransport`, `CustomTransport`, `TestTransport`, `RecordedTransport`
+- `voltaire-effect/provider` — Actions (`getBalance`, `getBlockNumber`, `getLogs`, `waitForTransactionReceipt`), `HttpProvider`, `FallbackProvider`, `Chain` configs, `multicall` / `aggregate3`, `Ens`
+- `voltaire-effect/signer` — `Account` (`LocalAccount`, `MnemonicAccount`, `JsonRpcAccount`), `NonceManager`, `Signer`, `SignerFromPrivateKey`, `SignerFromMnemonic`
+- `voltaire-effect/contract` — `Contract`, `makeContractRegistry`
+- `voltaire-effect/standards` — `ERC20_ABI`, `ERC721_ABI`, `ERC1155_ABI`, `ERC165_ABI`, `INTERFACE_IDS`
+- `voltaire-effect/streams` — `watchBlocks`, `backfillLogs`, `watchLogs`, `watchTransactionStatus`
+- `voltaire-effect/services` — Unified services & layers barrel
 
 ## Reference Docs
 
-See [references/SERVICES.md](./references/SERVICES.md) for service patterns.
-See [references/CONTRACT.md](./references/CONTRACT.md) for contract patterns.
+- See [references/SERVICES.md](./references/SERVICES.md) for Transport, Provider, Signer, Crypto, ENS, and Stream patterns.
+- See [references/CONTRACT.md](./references/CONTRACT.md) for Contract, Registry, Multicall3, Events, Simulation, and Error Handling patterns.
 
 ## Links
 
-- [Documentation](https://voltaire-effect.tevm.sh)
-- [Contract Registry](https://voltaire-effect.tevm.sh/services/contract-registry)
-- [Provider](https://voltaire-effect.tevm.sh/services/provider)
-- [Signer](https://voltaire-effect.tevm.sh/services/signer)
-- [Typed Errors](https://voltaire-effect.tevm.sh/errors)
-- [Effect.ts](https://effect.website)
+- [Voltaire Documentation](https://voltaire.tevm.sh)
+- [GitHub - Voltaire](https://github.com/evmts/voltaire)
+- [npm - `voltaire-effect`](https://www.npmjs.com/package/voltaire-effect)
+- [Effect](https://effect.website)
 
 ## Related
 
-- Use [voltaire](../voltaire/SKILL.md) for low-level primitives without Effect.ts
+- Use [voltaire](../voltaire/SKILL.md) for low-level primitives & cryptography without Effect

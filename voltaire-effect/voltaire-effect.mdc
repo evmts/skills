@@ -1,12 +1,12 @@
 ---
-description: Voltaire-Effect - Effect.ts integration for typed errors, Provider/Signer services, contract patterns
+description: Voltaire-Effect - Effect 4 integration for Voltaire with typed errors, HttpProvider/Signer services, Contract registries, and streams
 globs: ["**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx"]
 alwaysApply: false
 ---
 
 # Voltaire-Effect
 
-Effect.ts integration for Voltaire with typed errors, services, and composable operations.
+Effect 4 integration for `@tevm/voltaire` with typed errors, providers, signers, contract registries, and reorg-aware streams.
 
 ## Installation
 
@@ -20,95 +20,86 @@ Every operation returns `Effect<A, E, R>`:
 
 ```typescript
 import { Effect } from 'effect';
-import { Provider, getBalance } from 'voltaire-effect';
+import { HttpProvider, getBalance } from 'voltaire-effect';
 
-const balance = getBalance(address);
-// Effect<Uint256, ProviderError, Provider>
+const balance = getBalance("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
 
 await Effect.runPromise(
-  balance.pipe(Effect.provide(Provider.http("https://eth.llamarpc.com")))
+  balance.pipe(Effect.provide(HttpProvider("https://eth.llamarpc.com")))
 );
 ```
 
 ## Contract Registry (Recommended)
 
 ```typescript
-import { makeContractRegistry, Contract } from 'voltaire-effect';
+import { Effect } from 'effect';
+import { ERC20_ABI, HttpProvider, makeContractRegistry } from 'voltaire-effect';
 
-const contracts = makeContractRegistry({
-  usdc: Contract.fromAbi({ abi: erc20Abi, address: usdcAddress }),
-  weth: Contract.fromAbi({ abi: wethAbi, address: wethAddress })
+const Contracts = makeContractRegistry({
+  USDC: { abi: ERC20_ABI, address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" },
+  ERC20: { abi: ERC20_ABI }, // factory: call ERC20.at(address)
 });
 
-// Read (needs Provider)
-contracts.usdc.read.balanceOf(owner);
-
-// Write (needs Provider + Signer)
-contracts.usdc.write.transfer(to, amount);
+const program = Effect.gen(function* () {
+  const { USDC, ERC20 } = yield* Contracts.Service;
+  const weth = yield* ERC20.at("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+  return yield* Effect.all([
+    USDC.read.balanceOf(owner),
+    weth.read.balanceOf(owner),
+  ]);
+}).pipe(
+  Effect.provide(Contracts.layer),
+  Effect.provide(HttpProvider("https://eth.llamarpc.com"))
+);
 ```
 
-## Services
+## Services & Layers
 
-### Provider
+### Providers & Transports
 ```typescript
-Provider.http("https://eth.llamarpc.com")
-Provider.websocket("wss://eth.llamarpc.com")
+HttpProvider("https://eth.llamarpc.com")
+FallbackProvider([HttpTransport("https://rpc1..."), HttpTransport("https://rpc2...")])
+TestProvider(handlers)
 ```
 
-### Signer
+### Signers
 ```typescript
-Signer.fromPrivateKey(privateKey)
-Signer.fromMnemonic("word1 word2...", "m/44'/60'/0'/0/0")
+const AppLayer = SignerFromPrivateKey("0x...").pipe(
+  Layer.provideMerge(HttpProvider("https://eth.llamarpc.com"))
+);
 ```
 
 ## Typed Errors
 
 ```typescript
-import { RevertError, ProviderError } from 'voltaire-effect';
+import { Effect } from 'effect';
 
-transfer(to, amount).pipe(
-  Effect.catchTag("RevertError", (e) =>
-    Effect.fail(new Error(`Reverted: ${e.reason}`))
+usdc.simulate.transfer(to, amount).pipe(
+  Effect.catchTag("ContractRevertError", (e) =>
+    Effect.fail(new Error(`Reverted: ${e.message}`))
   ),
-  Effect.catchTag("ProviderError", () =>
-    Effect.retry({ times: 3 })
+  Effect.catchTag("ContractCallError", (e) =>
+    Effect.fail(new Error(`RPC/call failure: ${e.message}`))
   )
 );
 ```
 
-## Composability
+## Composability & Config Overrides
 
 ```typescript
-// Retry
-getBalance(addr).pipe(Effect.retry({ times: 5 }));
+import { Effect } from 'effect';
+import { withRpcTimeout, withRpcRetry, getBalance } from 'voltaire-effect';
 
-// Timeout
-getBalance(addr).pipe(Effect.timeout("10 seconds"));
+getBalance(addr).pipe(
+  withRpcTimeout("10 seconds"),
+  withRpcRetry({ maxRetries: 3 })
+);
 
-// Parallel
 Effect.all([getBalance(a), getBalance(b)], { concurrency: 2 });
-
-// Sequential
-Effect.gen(function* () {
-  yield* token.write.approve(spender, amount);
-  yield* token.write.transferFrom(from, to, amount);
-});
-```
-
-## Running Effects
-
-```typescript
-const AppLayer = Layer.mergeAll(
-  Provider.http("https://..."),
-  Signer.fromPrivateKey(pk)
-);
-
-await Effect.runPromise(
-  myEffect.pipe(Effect.provide(AppLayer))
-);
 ```
 
 ## Docs
 
-- https://voltaire-effect.tevm.sh
+- https://voltaire.tevm.sh
+- https://www.npmjs.com/package/voltaire-effect
 - https://effect.website

@@ -1,330 +1,235 @@
 # Voltaire Code Patterns
 
-Common patterns for using Voltaire primitives effectively.
+Verified patterns for using `@tevm/voltaire` primitives and cryptography effectively.
 
-## Pattern 1: Always Use Constructors
+## Pattern 1: Always Use Branded Constructors
 
-Never pass raw strings where branded types are expected:
+Never pass raw unvalidated strings where branded types are expected:
 
 ```typescript
-// WRONG - bypasses validation
-function transfer(to: string, amount: bigint) {
-  // No validation, potential bugs
+import { Address, type AddressType } from '@tevm/voltaire/Address';
+import * as Uint from '@tevm/voltaire/Uint';
+
+function transfer(to: AddressType, amount: Uint.Type) {
+  // Types guarantee validated values
 }
 
-// CORRECT - use branded types
-import * as Address from '@tevm/voltaire/Address';
-import * as Uint256 from '@tevm/voltaire/Uint256';
-
-function transfer(to: Address, amount: Uint256) {
-  // Types guarantee valid values
-}
-
-// At call site
 transfer(
-  Address.from("0x1234..."),
-  Uint256.from(1000000000000000000n)
+  Address("0xd8da6bf26964af9d7eed9e03e53415d37aa96045"),
+  Uint.from(1_000_000_000_000_000_000n)
 );
 ```
 
-## Pattern 2: Early Validation
+## Pattern 2: Early Boundary Validation
 
 Validate user input at system boundaries:
 
 ```typescript
-import * as Address from '@tevm/voltaire/Address';
+import { Address } from '@tevm/voltaire/Address';
 
 function handleUserInput(addressInput: string) {
-  // Validate early
   if (!Address.isValid(addressInput)) {
-    throw new Error('Invalid address');
+    throw new Error('Invalid Ethereum address');
   }
 
   const addr = Address.from(addressInput);
-  // Rest of function uses branded type
-  return processAddress(addr);
+  return Address.toChecksummed(addr);
 }
 ```
 
-## Pattern 3: Namespace Imports for Tree-Shaking
+## Pattern 3: Subpath Imports for Tree-Shaking
 
-Import as namespaces, not destructured:
+Import from exact module subpaths rather than pulling the full barrel when bundle size matters:
 
 ```typescript
-// WRONG - may break tree-shaking
-import { from, toHex } from '@tevm/voltaire/Address';
+import { Address } from '@tevm/voltaire/Address';
+import { Keccak256 } from '@tevm/voltaire/Keccak256';
 
-// CORRECT - tree-shakable
-import * as Address from '@tevm/voltaire/Address';
-
-Address.from("0x...");
-Address.toHex(addr);
+const addr = Address.from("0xd8da6bf26964af9d7eed9e03e53415d37aa96045");
+const selector = Keccak256.selector("balanceOf(address)");
 ```
 
-## Pattern 4: Type Narrowing with Generics
+## Pattern 4: Switching Between Pure TS, WASM, and Native Zig Backends
 
 ```typescript
-import * as Transaction from '@tevm/voltaire/Transaction';
+// Pure TypeScript (zero setup, runs everywhere)
+import { Keccak256 } from '@tevm/voltaire/Keccak256';
+import { Secp256k1 } from '@tevm/voltaire/Secp256k1';
 
-function processTransaction<T extends Transaction>(tx: T) {
-  const type = Transaction.getType(tx);
+// Zig WebAssembly backend (Browser, Node, Bun, Deno)
+import { Keccak256 as WasmKeccak, Secp256k1 as WasmSecp } from '@tevm/voltaire/wasm';
 
-  switch (type) {
-    case 'eip1559':
-      // tx is narrowed to EIP1559Transaction
-      return handleEip1559(tx);
-    case 'eip4844':
-      // tx is narrowed to EIP4844Transaction
-      return handleBlob(tx);
-    default:
-      return handleLegacy(tx);
-  }
-}
+// Sync Bun Native FFI backend
+import { Keccak256 as NativeKeccak, Secp256k1 as NativeSecp } from '@tevm/voltaire/native';
 ```
 
-## Pattern 5: Building EIP-1559 Transactions
+## Pattern 5: ABI Encoding & Decoding Contract Calls
 
 ```typescript
-import * as Transaction from '@tevm/voltaire/Transaction';
-import * as Address from '@tevm/voltaire/Address';
-import * as Uint256 from '@tevm/voltaire/Uint256';
-import * as Hex from '@tevm/voltaire/Hex';
-import * as PrivateKey from '@tevm/voltaire/PrivateKey';
+import { Abi } from '@tevm/voltaire/Abi';
+import { Address } from '@tevm/voltaire/Address';
 
-const tx = Transaction.from({
-  type: 'eip1559',
-  chainId: 1n,
-  nonce: 5n,
-  to: Address.from("0x..."),
-  value: Uint256.from(1000000000000000000n), // 1 ETH
-  maxFeePerGas: Uint256.from(30000000000n),   // 30 gwei
-  maxPriorityFeePerGas: Uint256.from(1000000000n), // 1 gwei
-  gasLimit: 21000n,
-  data: Hex.from("0x")
-});
-
-const privateKey = PrivateKey.from("0x...");
-const signed = Transaction.sign(tx, privateKey);
-const serialized = Transaction.serialize(signed);
-```
-
-## Pattern 6: ABI Encoding Contract Calls
-
-```typescript
-import * as Abi from '@tevm/voltaire/Abi';
-import * as Address from '@tevm/voltaire/Address';
-import * as Uint256 from '@tevm/voltaire/Uint256';
-
-const erc20Abi = [
+const erc20 = Abi([
   {
     type: 'function',
     name: 'transfer',
+    stateMutability: 'nonpayable',
     inputs: [
       { name: 'to', type: 'address' },
-      { name: 'amount', type: 'uint256' }
+      { name: 'amount', type: 'uint256' },
     ],
-    outputs: [{ type: 'bool' }]
-  }
+    outputs: [{ type: 'bool' }],
+  },
+] as const);
+
+const recipient = Address("0xd8da6bf26964af9d7eed9e03e53415d37aa96045");
+const calldata = erc20.encode('transfer', [Address.toHex(recipient), 1_000_000n]);
+const decoded = erc20.decode('transfer', returnData);
+```
+
+## Pattern 6: Event Log Decoding
+
+```typescript
+import { Abi } from '@tevm/voltaire/Abi';
+
+const transferAbi = [
+  {
+    type: 'event',
+    name: 'Transfer',
+    inputs: [
+      { name: 'from', type: 'address', indexed: true },
+      { name: 'to', type: 'address', indexed: true },
+      { name: 'value', type: 'uint256', indexed: false },
+    ],
+  },
 ] as const;
 
-// Encode function call
-const calldata = Abi.encodeCall({
-  abi: erc20Abi,
-  functionName: 'transfer',
-  args: [
-    Address.from("0x..."),
-    Uint256.from(1000000n)
-  ]
-});
-
-// Decode return value
-const success = Abi.decodeResult({
-  abi: erc20Abi,
-  functionName: 'transfer',
-  data: returnData
-});
+const decoded = Abi.decodeLog(transferAbi, log.data, log.topics);
 ```
 
-## Pattern 7: Event Log Decoding
+## Pattern 7: EIP-712 Typed Data Signing & Verification
 
 ```typescript
-import * as Abi from '@tevm/voltaire/Abi';
-import * as EventLog from '@tevm/voltaire/EventLog';
+import { EIP712 } from '@tevm/voltaire/EIP712';
+import { Address } from '@tevm/voltaire/Address';
 
-const transferEvent = {
-  type: 'event',
-  name: 'Transfer',
-  inputs: [
-    { name: 'from', type: 'address', indexed: true },
-    { name: 'to', type: 'address', indexed: true },
-    { name: 'amount', type: 'uint256', indexed: false }
-  ]
-} as const;
+const typedData = {
+  domain: {
+    name: 'MyApp',
+    version: '1',
+    chainId: 1n,
+    verifyingContract: Address("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"),
+  },
+  types: {
+    Order: [
+      { name: 'maker', type: 'address' },
+      { name: 'amount', type: 'uint256' },
+      { name: 'nonce', type: 'uint256' },
+    ],
+  },
+  primaryType: 'Order' as const,
+  message: {
+    maker: Address("0xd8da6bf26964af9d7eed9e03e53415d37aa96045"),
+    amount: 1000n,
+    nonce: 1n,
+  },
+};
 
-function decodeTransferLog(log: EventLog) {
-  const decoded = Abi.decodeEventLog({
-    abi: [transferEvent],
-    data: log.data,
-    topics: log.topics
-  });
-
-  return {
-    from: decoded.from,   // Address
-    to: decoded.to,       // Address
-    amount: decoded.amount // Uint256
-  };
-}
+const signature = EIP712.signTypedData(typedData, privateKeyBytes);
+const isValid = EIP712.verifyTypedData(signature, typedData, expectedSigner);
 ```
 
-## Pattern 8: EIP-712 Typed Data Signing
+## Pattern 8: Access Lists (EIP-2930)
 
 ```typescript
-import * as TypedData from '@tevm/voltaire/TypedData';
-import * as PrivateKey from '@tevm/voltaire/PrivateKey';
-
-const domain = {
-  name: 'MyApp',
-  version: '1',
-  chainId: 1n,
-  verifyingContract: Address.from("0x...")
-};
-
-const types = {
-  Order: [
-    { name: 'maker', type: 'address' },
-    { name: 'amount', type: 'uint256' },
-    { name: 'nonce', type: 'uint256' }
-  ]
-};
-
-const message = {
-  maker: Address.from("0x..."),
-  amount: Uint256.from(1000n),
-  nonce: Uint256.from(1n)
-};
-
-const privateKey = PrivateKey.from("0x...");
-const signature = TypedData.sign(domain, types, message, privateKey);
-```
-
-## Pattern 9: Access List Construction
-
-```typescript
-import * as AccessList from '@tevm/voltaire/AccessList';
-import * as Address from '@tevm/voltaire/Address';
-import * as Bytes32 from '@tevm/voltaire/Bytes32';
+import { AccessList } from '@tevm/voltaire/AccessList';
+import { Address } from '@tevm/voltaire/Address';
+import { Hash } from '@tevm/voltaire/Hash';
 
 const accessList = AccessList.from([
   {
-    address: Address.from("0x...contract..."),
+    address: Address("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"),
     storageKeys: [
-      Bytes32.from("0x0000...0000"), // slot 0
-      Bytes32.from("0x0000...0001"), // slot 1
-    ]
+      Hash.from("0x0000000000000000000000000000000000000000000000000000000000000000"),
+      Hash.from("0x0000000000000000000000000000000000000000000000000000000000000001"),
+    ],
   },
-  {
-    address: Address.from("0x...token..."),
-    storageKeys: []
-  }
 ]);
 ```
 
-## Pattern 10: Signature Recovery
+## Pattern 9: Message Signing & Recovery (`Keccak256` + `Secp256k1`)
 
 ```typescript
-import * as Signature from '@tevm/voltaire/Signature';
-import * as Keccak256 from '@tevm/voltaire/Keccak256';
-import * as Address from '@tevm/voltaire/Address';
+import { Keccak256 } from '@tevm/voltaire/Keccak256';
+import { Secp256k1 } from '@tevm/voltaire/Secp256k1';
+import { Address, type AddressType } from '@tevm/voltaire/Address';
 
-function verifyMessage(message: string, signature: Signature, expectedSigner: Address): boolean {
-  // Hash the message with Ethereum prefix
+function verifySignedMessage(
+  message: string,
+  signature: Parameters<typeof Secp256k1.recoverPublicKey>[0],
+  expectedSigner: AddressType
+): boolean {
   const prefix = `\x19Ethereum Signed Message:\n${message.length}`;
-  const messageHash = Keccak256.hashText(prefix + message);
-
-  // Recover public key from signature
-  const publicKey = Signature.recover(messageHash, signature);
-
-  // Derive address from public key
-  const recoveredAddress = Address.fromPublicKey(publicKey);
-
-  // Compare addresses
-  return Address.equals(recoveredAddress, expectedSigner);
+  const messageHash = Keccak256.hashString(prefix + message);
+  const pubKey = Secp256k1.recoverPublicKey(signature, messageHash);
+  const recovered = Address.fromPublicKey(pubKey);
+  return Address.equals(recovered, expectedSigner);
 }
 ```
 
-## Pattern 11: Denomination Conversion
+## Pattern 10: Denomination Conversions (`Wei`, `Gwei`, `Ether`)
 
 ```typescript
-import * as Wei from '@tevm/voltaire/Wei';
-import * as Gwei from '@tevm/voltaire/Gwei';
-import * as Ether from '@tevm/voltaire/Ether';
+import { Wei, Gwei, Ether } from '@tevm/voltaire/Denomination';
 
-// User input in ETH
-const userAmount = "1.5"; // ETH
-
-// Convert to wei for transaction
-const weiAmount = Ether.toWei(userAmount);
-
-// Gas price in gwei
-const gasPriceGwei = "30";
-const gasPriceWei = Gwei.toWei(gasPriceGwei);
-
-// Format wei for display
-const displayAmount = Ether.format(weiAmount, 4); // "1.5000"
+const valueWei = Ether.toWei(Ether("1.5"));
+const gasPriceWei = Gwei.toWei(Gwei("30"));
+const displayEther = Wei.toEther(valueWei);
 ```
 
-## Pattern 12: HD Wallet Derivation
+## Pattern 11: Mnemonic Generation & HD Key Derivation (`Bip39` + `HDWallet`)
 
 ```typescript
-import * as Bip39 from '@tevm/voltaire/Bip39';
-import * as HdWallet from '@tevm/voltaire/HdWallet';
+import { Bip39 } from '@tevm/voltaire/Bip39';
+import { HDWallet } from '@tevm/voltaire/HDWallet';
 import * as PrivateKey from '@tevm/voltaire/PrivateKey';
 
-// Generate mnemonic
-const mnemonic = Bip39.generate(12);
-
-// Derive seed
-const seed = Bip39.toSeed(mnemonic);
-
-// Derive Ethereum account (BIP-44 path)
-const path = "m/44'/60'/0'/0/0";
-const hdKey = HdWallet.derive(seed, path);
-const privateKey = PrivateKey.from(hdKey.privateKey);
-const address = PrivateKey.toAddress(privateKey);
+const mnemonic = Bip39.generateMnemonic(128); // 12 words
+const seed = await Bip39.mnemonicToSeed(mnemonic);
+const root = HDWallet.fromSeed(seed);
+const child = HDWallet.derivePath(root, "m/44'/60'/0'/0/0");
+const privKey = PrivateKey.fromBytes(child.privateKey);
+const address = PrivateKey.toAddress(privKey);
 ```
 
 ## Anti-Patterns to Avoid
 
-### Don't Mix Raw and Branded Types
+### Don't Mix Raw Strings and Branded Types
 
 ```typescript
 // WRONG
-function process(addr: Address | string) {
-  // Type confusion
-}
+function process(addr: AddressType | string) {}
 
 // CORRECT
-function process(addr: Address) {
-  // Always branded
-}
+function process(addr: AddressType) {}
 ```
 
-### Don't Skip Validation
+### Don't Cast Instead of Validating
 
 ```typescript
-// WRONG - unsafe cast
-const addr = "0x123" as unknown as Address;
+// WRONG - unsafe cast skips validation
+const addr = "0x123" as unknown as AddressType;
 
-// CORRECT - validate
-const addr = Address.from("0x123...");
+// CORRECT - validates length and hex characters
+const addr = Address.from("0xd8da6bf26964af9d7eed9e03e53415d37aa96045");
 ```
 
-### Don't Mutate Branded Types
+### Don't Mutate Branded Byte Arrays In Place
 
 ```typescript
-// WRONG - branded types are immutable
+// WRONG - mutates shared value
 addr[0] = 0xff;
 
-// CORRECT - create new value
-const newAddr = Address.from(modifiedBytes);
+// CORRECT - construct a new branded value
+const next = Address.fromBytes(modifiedBytes);
 ```
