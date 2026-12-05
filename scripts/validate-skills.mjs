@@ -4,7 +4,7 @@ import { dirname, extname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const IGNORED_DIRS = new Set([".git", ".jj", ".github", "node_modules", "scripts"]);
+const IGNORED_DIRS = new Set([".git", ".jj", ".github", ".smithers", "node_modules", "scripts"]);
 
 export function parseFrontmatter(content) {
   const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);

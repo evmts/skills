@@ -1,0 +1,35 @@
+{
+  "apiVersion": 1,
+  "contributes": {
+    "triggers": [
+      {
+        "on": "cron",
+        "flow": "gardening",
+        "cron": "15 7 * * *",
+        "timezone": "America/Los_Angeles",
+        "overlap": "skip",
+        "catchUp": "none",
+        "title": "Daily repository gardening"
+      },
+      {
+        "on": "manual",
+        "flow": "gardening",
+        "title": "Run daily repository gardening"
+      },
+      {
+        "on": "cron",
+        "flow": "docs-lint",
+        "cron": "40 5 * * *",
+        "timezone": "America/Los_Angeles",
+        "overlap": "skip",
+        "catchUp": "none",
+        "title": "Daily skills docs, URL & API parity lint"
+      },
+      {
+        "on": "manual",
+        "flow": "docs-lint",
+        "title": "Run skills docs, URL & API parity lint"
+      }
+    ]
+  }
+}
