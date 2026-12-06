@@ -1,0 +1,18 @@
+name = "SkillsVerify"
+defaultTargets = ["SkillsSpec", "SkillsVerify", "skills-lean-ref"]
+
+# Executable reference specification of the `scripts/validate-skills.mjs` decision kernels
+# (slug, line/byte budget, link containment, URL probe verdict). No external dependencies.
+[[lean_lib]]
+name = "SkillsSpec"
+globs = ["SkillsSpec.+"]
+
+# Machine-checked theorems about the specification.
+[[lean_lib]]
+name = "SkillsVerify"
+globs = ["SkillsVerify.+"]
+
+# Streaming differential-fuzz oracle: `lake exe skills-lean-ref` (driven by verify/fuzz/lean-differential.mjs).
+[[lean_exe]]
+name = "skills-lean-ref"
+root = "SkillsSpec.Main"

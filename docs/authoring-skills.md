@@ -42,7 +42,9 @@ Required invariants enforced by [`scripts/validate-skills.mjs`](../scripts/valid
 - `name` must be a lowercase kebab-case slug (`^[a-z0-9][a-z0-9-]*$`), must match the directory name, and must be unique across all skills (case-insensitively).
 - `description`, `license`, and `compatibility` must be non-empty strings.
 - `metadata` must include `author`, `version`, `docs`, and `github`.
-- `SKILL.md` must stay within the default size budget: **≤ 500 lines** and **≤ 24 KiB**.
+- `SKILL.md` must stay within the default size budget: **≤ 500 lines** and **≤ 24 KiB**. A line is counted per `\n`, plus one for an unterminated last line, so the count matches `wc -l` for newline-terminated files.
+- The key `__proto__` is rejected at both nesting levels.
+- Symbolic links are rejected anywhere in a skill directory. Skills must be self-contained regular files.
 
 ## 3. Cursor `.mdc` Rule Format
 
@@ -61,18 +63,26 @@ alwaysApply: false
 
 ## 4. Links, Code Blocks & Drift Prevention
 
-- **Relative links**: All markdown links outside fenced code blocks must resolve to existing files inside the repository root (path traversal escaping the repo root fails validation).
+- **Relative links**: All markdown links outside fenced code blocks must resolve to existing files inside the repository root (path traversal escaping the repo root fails validation). The validator checks inline links, images, links with a title, angle-bracket targets, and reference definitions (all five forms are shown at the end of this section). Inline code spans and indented code fences are not exempt, and an unclosed code fence does not hide its links.
 - **External URLs**: All external links in `metadata.{docs,github}`, markdown links, and bare URLs are checked in CI via `node scripts/validate-skills.mjs --check-urls` (npm package links are probed against the npm registry).
 - **Banned stale APIs**: Do not reference legacy v1 APIs (`Provider.http`, `Contract.fromAbi`, `Address.toChecksum`, `Keccak256.hashText`), nonexistent `@tevm/voltaire/*` subpaths, or deprecated repo/docs URLs.
 - **README catalog parity**: Add a row for your new skill in the Skills table in [`README.md`](../README.md).
+
+Link forms the validator checks (this fence starts in column 0, so its contents are skipped):
+
+```markdown
+[inline](./file.md)            ![image](./diagram.png)
+[titled](./file.md "Title")    [angle](<./file.md>)
+[reference]: ./file.md
+```
 
 ## 5. Validation & Testing Checklist
 
 Before committing a new or updated skill (using Jujutsu `jj`), run:
 
 ```bash
-# Run unit, property, and 1,500+ adversarial fuzz tests
-node --test scripts/validate-skills.test.mjs test/validate-skills.test.mjs
+# Run unit, property, regression, and seeded fuzz tests
+node --test scripts/validate-skills.test.mjs test/validate-skills.test.mjs test/adversarial-fuzz.test.mjs
 
 # Validate frontmatter, budgets, relative links, README catalog, and banned APIs
 node scripts/validate-skills.mjs
@@ -80,8 +90,10 @@ node scripts/validate-skills.mjs
 # Validate live external URLs
 node scripts/validate-skills.mjs --check-urls
 
-# Benchmark validator performance
+# Benchmark validator performance (aborts on any parity mismatch)
 node bench/validate-bench.mjs --smoke
 ```
+
+If you change `scripts/validate-skills.mjs` itself, also run the formal and audit gates described in [`AGENTS.md`](../AGENTS.md): `python3 verify/smt/run_smt_suite.py`, `python3 scripts/check-safety-audit.py`, and `bash scripts/verify-all.sh`.
 
 See [`AGENTS.md`](../AGENTS.md) for maintainer conventions and CI details.

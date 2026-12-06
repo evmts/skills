@@ -1,0 +1,83 @@
+name: Formal Verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "scripts/**"
+      - "verify/**"
+      - "test/fuzz/**"
+      - "SAFETY.md"
+      - ".github/workflows/verify.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  smt:
+    name: SMT-LIB2 proofs and source pins (Z3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Z3
+        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Verify SMT-LIB2 proofs, model pins, and anchors
+        run: python3 verify/smt/run_smt_suite.py
+      - name: Mutation self-test (source, pin, header, and proof drift must be rejected)
+        run: python3 verify/smt/run_smt_suite.py --self-test
+
+  lean:
+    name: Lean 4.35.0 proofs, axiom audit, and differential oracle
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Lean proof hygiene (zero sorry/admit/axiom/native_decide)
+        run: |
+          python3 scripts/check-lean-hygiene.py --self-test
+          python3 scripts/check-lean-hygiene.py --stats
+      - name: Install elan and the pinned Lean 4 toolchain
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Cache Lean build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.elan/toolchains
+            verify/lean/.lake
+          key: ${{ runner.os }}-lean-${{ hashFiles('verify/lean/lean-toolchain', 'verify/lean/lakefile.toml', 'verify/lean/**/*.lean') }}
+      - name: Build and kernel-check SkillsSpec, SkillsVerify, and the oracle
+        working-directory: verify/lean
+        run: |
+          lake build 2>&1 | tee /tmp/lake-build.log
+          if grep -q "^warning" /tmp/lake-build.log; then echo "Lean build emitted warnings"; exit 1; fi
+      - name: Axiom audit (standard axioms only)
+        run: python3 scripts/check-lean-hygiene.py --axioms
+      - name: Implementation <-> Lean differential fuzz
+        run: node verify/fuzz/lean-differential.mjs --iterations 20000
+
+  safety-audit:
+    name: SAFETY.md zero-drift audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 scripts/check-safety-audit.py --self-test
+      - run: python3 scripts/check-safety-audit.py --stats

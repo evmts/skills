@@ -1,0 +1,86 @@
+# .agents/uphill/uphill.yaml — Continuous metrics and hill climbing for evmts/skills.
+# Scripts run from the repository root and append metric lines to $UPHILL_METRICS.
+
+verification:
+  title: Verification & Tests
+  description: Lean 4 proofs, SMT-LIB2 proofs with source pins, fuzz targets, and tests for the skill validator.
+  run: node .agents/uphill/metrics/quality.mjs verification
+  # Every Lean 4 file in verify/lean/ must be free of sorry, admit, native_decide, and axiom declarations.
+  lean-no-sorry:
+    description: Never commit sorry, admit, native_decide, or axiom declarations in verify/lean/**/*.lean; close every proof.
+    weight: 2
+  # Count of proven Lean 4 theorems about the validator kernels.
+  lean-theorems:
+    description: Add Lean 4 theorems in verify/lean/SkillsVerify/ for every new validator decision kernel.
+    better: higher
+    poor: 20
+  # Count of SMT-LIB2 proof files in verify/smt/proofs/.
+  smt-proofs:
+    description: Add a source-pinned SMT-LIB2 proof in verify/smt/proofs/ for every new arithmetic or status-code rule.
+    better: higher
+    poor: 3
+  # Count of unsat goals across all SMT-LIB2 proofs.
+  smt-goals:
+    description: Give every SMT-LIB2 proof a non-vacuity query and at least one unsat goal.
+    better: higher
+    poor: 10
+  # Count of production declarations hashed in verify/smt/model_pins.json.
+  smt-source-pins:
+    description: Pin every production declaration an SMT model encodes in verify/smt/model_pins.json.
+    better: higher
+    poor: 5
+  # Count of seeded fuzz targets in test/fuzz/lib.mjs.
+  fuzz-targets:
+    description: Add a seeded fuzz target in test/fuzz/lib.mjs for every new parser or scanner.
+    better: higher
+    poor: 5
+  # Count of node:test blocks across *.test.mjs files.
+  test-blocks:
+    description: Add a regression test for every validator bug fix.
+    better: higher
+    poor: 12
+
+safety:
+  title: Safety Audit
+  description: Zero-dependency, no-dynamic-code validator tooling with a complete SAFETY.md boundary registry.
+  run: node .agents/uphill/metrics/quality.mjs safety
+  # Production tooling may import only node: built-ins and relative modules.
+  zero-runtime-deps:
+    description: "Import only node: built-ins and relative modules in scripts/ and bench/; never add an npm dependency."
+    weight: 2
+  # Production tooling must not evaluate strings as code.
+  no-dynamic-code:
+    description: Never use eval or new Function in scripts/ and bench/.
+    weight: 2
+  # Count of audited (file, scope) rows in SAFETY.md.
+  safety-audit-entries:
+    description: Add a SAFETY.md registry row for every scope that touches the filesystem, network, processes, or regular expressions.
+    better: higher
+    poor: 20
+  # Share (%) of SAFETY.md rows backed by a formal, fuzz, or test tier in addition to the written argument.
+  safety-audit-evidence-coverage:
+    description: Back every SAFETY.md row with [FV], [FUZZ], or [TEST] evidence in addition to its [ARG] argument.
+    better: higher
+    poor: 80
+
+skills:
+  title: Skill Budgets
+  description: SKILL.md prompts stay concise; deep reference material lives under references/.
+  run: node .agents/uphill/metrics/quality.mjs skills
+  # Line count per SKILL.md (hard budget: 500 lines).
+  skill-lines:
+    description: Keep every SKILL.md at or below 500 lines; move reference tables into references/.
+    poor: 400
+  # UTF-8 byte count per SKILL.md (hard budget: 24576 bytes).
+  skill-bytes:
+    description: Keep every SKILL.md at or below 24 KiB; move reference tables into references/.
+    poor: 20kB
+
+documentation:
+  title: Documentation
+  description: Relative link integrity across every Markdown and .mdc file.
+  run: node .agents/uphill/metrics/quality.mjs documentation
+  # Every Markdown and .mdc file must have zero broken or root-escaping relative links.
+  broken-links:
+    description: Fix broken and root-escaping relative links in every Markdown and .mdc file.
+    weight: 2

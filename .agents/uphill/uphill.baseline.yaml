@@ -1,0 +1,34 @@
+# Each measurement's `baseline`, the size, count, or check `uphill --update` accepted, and its
+# `target`. Edit a target here, and each run reports what changed since the baseline.
+
+verification:
+  lean-no-sorry:
+    "*": { baseline: pass }
+  lean-theorems: { baseline: 41, target: 40 }
+  smt-proofs: { baseline: 6, target: 6 }
+  smt-goals: { baseline: 22, target: 20 }
+  smt-source-pins: { baseline: 10, target: 10 }
+  fuzz-targets: { baseline: 10, target: 10 }
+  test-blocks: { baseline: 22, target: 20 }
+
+safety:
+  zero-runtime-deps:
+    "*": { baseline: pass }
+  no-dynamic-code:
+    "*": { baseline: pass }
+  safety-audit-entries: { baseline: 48, target: 40 }
+  safety-audit-evidence-coverage: { baseline: 100, target: 100 }
+
+skills:
+  skill-lines:
+    "*": { target: 500 }
+    voltaire/SKILL.md: { baseline: 228 }
+    voltaire-effect/SKILL.md: { baseline: 206 }
+  skill-bytes:
+    "*": { target: 24576 }
+    voltaire/SKILL.md: { baseline: 6845 }
+    voltaire-effect/SKILL.md: { baseline: 7105 }
+
+documentation:
+  broken-links:
+    "*": { baseline: pass }

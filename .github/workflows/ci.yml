@@ -14,14 +14,26 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Run validator unit, property, and fuzz tests
-        run: node --test scripts/validate-skills.test.mjs test/validate-skills.test.mjs
-      - name: Run validator benchmark smoke
+      - name: Run validator unit, property, regression, and fuzz tests
+        run: node --test scripts/validate-skills.test.mjs test/validate-skills.test.mjs test/adversarial-fuzz.test.mjs
+      - name: Safety audit zero-drift linter (SAFETY.md)
+        run: |
+          python3 scripts/check-safety-audit.py --self-test
+          python3 scripts/check-safety-audit.py --stats
+      - name: SMT source pins and Lean hygiene (static)
+        run: |
+          python3 verify/smt/run_smt_suite.py --check
+          python3 scripts/check-lean-hygiene.py --self-test
+          python3 scripts/check-lean-hygiene.py
+      - name: Run validator benchmark smoke with 0-tolerance parity gate
         run: node bench/validate-bench.mjs --smoke
       - name: Validate skill frontmatter, budgets, links, and live URLs
         run: node scripts/validate-skills.mjs --check-urls

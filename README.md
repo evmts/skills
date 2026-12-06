@@ -1,11 +1,13 @@
 # Voltaire Skills
 
 [![Validate Skills](https://github.com/evmts/skills/actions/workflows/ci.yml/badge.svg)](https://github.com/evmts/skills/actions/workflows/ci.yml)
+[![Formal Verification](https://github.com/evmts/skills/actions/workflows/verify.yml/badge.svg)](https://github.com/evmts/skills/actions/workflows/verify.yml)
+[![Continuous Fuzzing](https://github.com/evmts/skills/actions/workflows/fuzz.yml/badge.svg)](https://github.com/evmts/skills/actions/workflows/fuzz.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
 Cross-platform AI agent skills for [Voltaire](https://voltaire.tevm.sh) (`@tevm/voltaire`) and [`voltaire-effect`](https://www.npmjs.com/package/voltaire-effect), supporting Claude Code, OpenAI Codex, Amp, and Cursor.
 
-**Authoring Guide:** [`docs/authoring-skills.md`](./docs/authoring-skills.md) · **Contributor & Agent Guide:** [`AGENTS.md`](./AGENTS.md)
+**Authoring Guide:** [`docs/authoring-skills.md`](./docs/authoring-skills.md) · **Contributor & Agent Guide:** [`AGENTS.md`](./AGENTS.md) · **Safety Audit:** [`SAFETY.md`](./SAFETY.md)
 
 ## Skills Catalog
 
@@ -110,16 +112,48 @@ Skills auto-load based on context.
 
 Rules auto-apply to relevant files.
 
-## Validation, Testing & Benchmarks
+## Verification, Testing, Safety Audit & Benchmarks
 
-All checks are zero-dependency Node.js ESM (`>= 22`) and run on every push, PR, and weekly schedule in [`.github/workflows/ci.yml`](./.github/workflows/ci.yml):
+The validator ([`scripts/validate-skills.mjs`](./scripts/validate-skills.mjs)) is zero-dependency Node.js ESM (`>= 22`). Its decision kernels are proved in Lean 4 and Z3, fuzzed against the Lean specification, and audited in [`SAFETY.md`](./SAFETY.md). One command runs every gate: `bash scripts/verify-all.sh`.
 
-| Check | Command | What it verifies |
+Every number below was measured on 2026-12-06 in 4-vCPU Cloudflare containers (Node 26.5.0, Lean 4.35.0, Z3 4.8.12). Benchmark timings are from job `557c10f3453d57b9c1f73591` and vary by machine; every count is reproduced by `bash scripts/verify-all.sh`.
+
+| Gate | Command | Measured result |
 | --- | --- | --- |
-| Unit, property & fuzz tests | `node --test scripts/validate-skills.test.mjs test/validate-skills.test.mjs` | Frontmatter parser strictness, malformed YAML, duplicate skill names, broken/escaping relative links, `SKILL.md` line/byte budgets, and 1,500+ randomized adversarial fuzz cases |
-| Structural validation | `node scripts/validate-skills.mjs` | Skill frontmatter, `.mdc` rules, `SKILL.md` size budgets (≤ 500 lines / ≤ 24 KiB), README catalog parity, relative links, and banned stale API patterns |
-| Live URL validation | `node scripts/validate-skills.mjs --check-urls` | All structural checks plus live HTTP/npm probes for every external URL |
-| Validator benchmarks | `node bench/validate-bench.mjs` (`--smoke` in CI) | Warmup + p50/p95/p99 latency and ops/sec for frontmatter parsing and full-repo validation |
+| Unit, property, regression & fuzz tests | `node --test scripts/validate-skills.test.mjs test/validate-skills.test.mjs test/adversarial-fuzz.test.mjs` | 31 tests, 31 pass. Includes a regression test for each of the 9 defects in [`SAFETY.md`](./SAFETY.md) and a 512 KiB complexity guard for every scanner |
+| Lean 4 proofs | `(cd verify/lean && lake build)` | 9 modules, 41 theorems, 24 non-vacuity examples, 0 `sorry`/`admit`/`axiom`/`native_decide`, 0 warnings |
+| Lean axiom audit | `python3 scripts/check-lean-hygiene.py --axioms` | 41 of 41 theorems depend only on `propext`, `Classical.choice`, `Quot.sound` |
+| SMT-LIB2 proofs | `python3 verify/smt/run_smt_suite.py` | 6 proofs, 22 `unsat` goals, 7 non-vacuity queries, 10 source pins, 16 anchors, 0 drift |
+| SMT drift rejection | `python3 verify/smt/run_smt_suite.py --self-test` | 21 of 21 source, pin, header, and proof mutations rejected |
+| Implementation ↔ Lean differential fuzz | `node verify/fuzz/lean-differential.mjs --iterations 50000` | 300,000 vectors across 6 kernels, 0 mismatches |
+| Seeded fuzz campaign | `node test/fuzz/campaign.mjs --iterations 200000` | 2,000,000 cases across 10 targets, 0 failures |
+| Safety audit | `python3 scripts/check-safety-audit.py --stats` | 48 audited scopes, 196 boundary operations, 0 drift; 22 of 22 linter self-test cases pass |
+| Structural validation | `node scripts/validate-skills.mjs` | 2 skills, 13 markdown/mdc files, 0 errors |
+| Live URL validation | `node scripts/validate-skills.mjs --check-urls` | 15 external URLs, all live |
+| Benchmarks | `node bench/validate-bench.mjs` | 8 benchmarks, 13 candidates; parity gate: 15,065 comparisons, 0 mismatches |
+
+**What is proved.** [`verify/lean/SkillsVerify/`](./verify/lean/SkillsVerify/Audit.lean) proves, about the executable specification in [`verify/lean/SkillsSpec/`](./verify/lean/SkillsSpec/Main.lean): a resolved link is accepted if and only if its target is under the repository root; an accepted skill name is ASCII-only, has no path character, and is a fixed point of lowercasing; the UTF-8 size is between 1× and 3× the string length, so the budget gate bounds the file; and a URL is reported live only on a final 2xx status. The specification is tied to the JavaScript by the differential fuzzer, and the SMT models are tied to it by [`verify/smt/model_pins.json`](./verify/smt/model_pins.json): editing a modeled declaration fails CI until the model is re-reviewed.
+
+**Benchmarks** (warm median of 200 interleaved samples; cold median of 12 fresh processes; full table from `node bench/validate-bench.mjs`):
+
+| Benchmark | Candidate | Warm median | p95 | p99 | IQR | Cold median |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Extract links, hostile 16 KiB | linear scanner | 244 µs | 423 µs | 484 µs | 47.29 µs | 1,868 µs |
+| Extract links, hostile 16 KiB | legacy regex | 61,737 µs | 68,338 µs | 78,283 µs | 3,825 µs | 61,428 µs |
+| Strip fences, hostile 16 KiB | linear scanner | 106 µs | 178 µs | 229 µs | 28.79 µs | 638 µs |
+| Strip fences, hostile 16 KiB | legacy regex | 43,853 µs | 52,227 µs | 61,199 µs | 4,978 µs | 53,696 µs |
+| Trim URL punctuation, hostile 16 KiB | linear scanner | 4.08 µs | 5.64 µs | 13.02 µs | 4.08 µs | 41.65 µs |
+| Trim URL punctuation, hostile 16 KiB | legacy regex | 245,261 µs | 264,033 µs | 270,959 µs | 16,289 µs | 242,885 µs |
+| Strip fences, live corpus | linear scanner | 32.29 µs | 37.85 µs | 42.89 µs | 1.65 µs | 136 µs |
+| Strip fences, live corpus | legacy regex | 245 µs | 292 µs | 343 µs | 16.47 µs | 620 µs |
+| Extract inline links, live corpus | linear scanner | 94.23 µs | 111 µs | 116 µs | 9.43 µs | 1,135 µs |
+| Extract inline links, live corpus | legacy regex | 46.76 µs | 61.62 µs | 73.16 µs | 7.30 µs | 334 µs |
+| Parse frontmatter, 2 `SKILL.md` | strict parser | 10.74 µs | 13.64 µs | 15.78 µs | 1.79 µs | 818 µs |
+| `validateSkills`, full repository | structural scan | 1,111 µs | 1,365 µs | 1,550 µs | 144 µs | 5,712 µs |
+
+The linear link scanner is about 2× slower than the old regex on the small live corpus (94 µs against 47 µs) and about 250× faster on hostile input, where the old regex was quadratic. The benchmark aborts before timing if any candidate disagrees with its legacy implementation.
+
+Continuous checks: [`ci.yml`](./.github/workflows/ci.yml) (tests, audits, benchmark smoke, live URLs), [`verify.yml`](./.github/workflows/verify.yml) (Z3, Lean, axiom audit, differential fuzz), [`fuzz.yml`](./.github/workflows/fuzz.yml) (nightly 500,000-case campaign with a date-derived seed), and [`uphill.yml`](./.github/workflows/uphill.yml) (metrics defined in [`.agents/uphill/`](./.agents/uphill/rules.md)).
 
 ## Authoring New Skills
 

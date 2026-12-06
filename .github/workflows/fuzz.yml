@@ -1,0 +1,81 @@
+name: Continuous Fuzzing
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Nightly deep campaign at 03:30 UTC with a date-derived seed.
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+    inputs:
+      iterations:
+        description: "Fuzz cases per target"
+        required: false
+        default: "200000"
+      seed:
+        description: "Campaign seed (integer)"
+        required: false
+        default: "20261206"
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  campaign:
+    name: Seeded adversarial fuzz campaign
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Select iterations and seed
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_ITERATIONS: ${{ inputs.iterations }}
+          INPUT_SEED: ${{ inputs.seed }}
+        run: |
+          if [ "$EVENT" = "schedule" ]; then
+            echo "iterations=500000" >> "$GITHUB_OUTPUT"
+            echo "seed=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+          elif [ "$EVENT" = "workflow_dispatch" ]; then
+            echo "iterations=$((INPUT_ITERATIONS))" >> "$GITHUB_OUTPUT"
+            echo "seed=$((INPUT_SEED))" >> "$GITHUB_OUTPUT"
+          else
+            echo "iterations=20000" >> "$GITHUB_OUTPUT"
+            echo "seed=20261206" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Regression, complexity-guard, and fixed-seed fuzz tests
+        run: node --test test/adversarial-fuzz.test.mjs
+      - name: Fuzz campaign
+        run: node test/fuzz/campaign.mjs --iterations "${{ steps.plan.outputs.iterations }}" --seed "${{ steps.plan.outputs.seed }}"
+
+  lean-differential:
+    name: Implementation <-> Lean 4 differential oracle
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install elan and the pinned Lean 4 toolchain
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build the Lean reference oracle
+        working-directory: verify/lean
+        run: lake build skills-lean-ref
+      - name: Differential fuzz (100000 vectors per kernel)
+        run: node verify/fuzz/lean-differential.mjs --iterations 100000 --seed "$(date -u +%Y%m%d)"
