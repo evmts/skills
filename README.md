@@ -3,14 +3,16 @@
 [![Validate Skills](https://github.com/evmts/skills/actions/workflows/ci.yml/badge.svg)](https://github.com/evmts/skills/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
-Cross-platform AI agent skills for [Voltaire](https://voltaire.tevm.sh) (`@tevm/voltaire`) and [`voltaire-effect`](https://www.npmjs.com/package/voltaire-effect).
+Cross-platform AI agent skills for [Voltaire](https://voltaire.tevm.sh) (`@tevm/voltaire`) and [`voltaire-effect`](https://www.npmjs.com/package/voltaire-effect), supporting Claude Code, OpenAI Codex, Amp, and Cursor.
 
-## Skills
+**Authoring Guide:** [`docs/authoring-skills.md`](./docs/authoring-skills.md) · **Contributor & Agent Guide:** [`AGENTS.md`](./AGENTS.md)
 
-| Skill | Description |
-|-------|-------------|
-| [`voltaire`](./voltaire/SKILL.md) | Core Ethereum primitives & cryptography (`@tevm/voltaire`: Address, Uint, Hex, Abi, Rlp, Denomination, EIP-712, WASM/Native backends) |
-| [`voltaire-effect`](./voltaire-effect/SKILL.md) | Effect 4 integration (`voltaire-effect`: `HttpProvider`, `SignerFromPrivateKey`, `Contract`, `makeContractRegistry`, typed errors, streams) |
+## Skills Catalog
+
+| Skill | Version | Compatibility | Cursor Rule | References | Description |
+| --- | --- | --- | --- | --- | --- |
+| [`voltaire`](./voltaire/SKILL.md) | 2.0 | Claude Code, Codex, Amp, Cursor | [`voltaire.mdc`](./voltaire/voltaire.mdc) | [`PRIMITIVES.md`](./voltaire/references/PRIMITIVES.md), [`PATTERNS.md`](./voltaire/references/PATTERNS.md) | Core Ethereum primitives & cryptography (`@tevm/voltaire`: Address, Uint, Hex, Abi, Rlp, Denomination, EIP-712, WASM/Native backends) |
+| [`voltaire-effect`](./voltaire-effect/SKILL.md) | 2.0 | Claude Code, Codex, Amp, Cursor | [`voltaire-effect.mdc`](./voltaire-effect/voltaire-effect.mdc) | [`SERVICES.md`](./voltaire-effect/references/SERVICES.md), [`CONTRACT.md`](./voltaire-effect/references/CONTRACT.md) | Effect 4 integration (`voltaire-effect`: `HttpProvider`, `SignerFromPrivateKey`, `Contract`, `makeContractRegistry`, typed errors, streams) |
 
 ## Installation
 
@@ -85,7 +87,7 @@ git submodule add https://github.com/evmts/skills skills
 
 ### Claude Code
 
-```
+```text
 /voltaire         # Load Voltaire primitives guidance
 /voltaire-effect  # Load Effect 4 integration guidance
 ```
@@ -96,7 +98,7 @@ Skills auto-invoke when Claude detects relevant context.
 
 Reference the skill content in your `AGENTS.md` or include via comments:
 
-```
+```text
 # See voltaire skill for Ethereum primitives patterns
 ```
 
@@ -108,14 +110,20 @@ Skills auto-load based on context.
 
 Rules auto-apply to relevant files.
 
-## Validation
+## Validation, Testing & Benchmarks
 
-Run the built-in validator to verify skill frontmatter, README catalog parity, relative links, banned stale API patterns, and live external URLs:
+All checks are zero-dependency Node.js ESM (`>= 22`) and run on every push, PR, and weekly schedule in [`.github/workflows/ci.yml`](./.github/workflows/ci.yml):
 
-```bash
-node scripts/validate-skills.mjs
-node scripts/validate-skills.mjs --check-urls
-```
+| Check | Command | What it verifies |
+| --- | --- | --- |
+| Unit, property & fuzz tests | `node --test scripts/validate-skills.test.mjs test/validate-skills.test.mjs` | Frontmatter parser strictness, malformed YAML, duplicate skill names, broken/escaping relative links, `SKILL.md` line/byte budgets, and 1,500+ randomized adversarial fuzz cases |
+| Structural validation | `node scripts/validate-skills.mjs` | Skill frontmatter, `.mdc` rules, `SKILL.md` size budgets (≤ 500 lines / ≤ 24 KiB), README catalog parity, relative links, and banned stale API patterns |
+| Live URL validation | `node scripts/validate-skills.mjs --check-urls` | All structural checks plus live HTTP/npm probes for every external URL |
+| Validator benchmarks | `node bench/validate-bench.mjs` (`--smoke` in CI) | Warmup + p50/p95/p99 latency and ops/sec for frontmatter parsing and full-repo validation |
+
+## Authoring New Skills
+
+See [`docs/authoring-skills.md`](./docs/authoring-skills.md) for the directory layout, YAML frontmatter schema, size-budget policy, `.mdc` rule format, and validation checklist, and [`AGENTS.md`](./AGENTS.md) for contributor & agent conventions.
 
 ## Links
 

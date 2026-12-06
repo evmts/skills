@@ -19,7 +19,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Run validator unit tests
-        run: node --test scripts/validate-skills.test.mjs
-      - name: Validate skill frontmatter, links, and live URLs
+      - name: Run validator unit, property, and fuzz tests
+        run: node --test scripts/validate-skills.test.mjs test/validate-skills.test.mjs
+      - name: Run validator benchmark smoke
+        run: node bench/validate-bench.mjs --smoke
+      - name: Validate skill frontmatter, budgets, links, and live URLs
         run: node scripts/validate-skills.mjs --check-urls
