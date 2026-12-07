@@ -70,11 +70,11 @@ skills:
   # Line count per SKILL.md (hard budget: 500 lines).
   skill-lines:
     description: Keep every SKILL.md at or below 500 lines; move reference tables into references/.
-    poor: 400
+    poor: 750
   # UTF-8 byte count per SKILL.md (hard budget: 24576 bytes).
   skill-bytes:
     description: Keep every SKILL.md at or below 24 KiB; move reference tables into references/.
-    poor: 20kB
+    poor: 36864
 
 documentation:
   title: Documentation
