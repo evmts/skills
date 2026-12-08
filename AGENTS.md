@@ -14,6 +14,7 @@ Guidance for contributors and autonomous coding agents working in `evmts/skills`
 - `docs/authoring-skills.md` — canonical authoring guide for adding and maintaining skills.
 - `scripts/validate-skills.mjs` — zero-dependency structural, frontmatter, size-budget, relative-link, drift-pattern, and live-URL validator. Its decision kernels (`isSkillSlug`, `countLines`, `utf8ByteLength`, `isWithinSkillBudget`, `resolveRelativeLink`, `urlProbeVerdict`) are exported, proved, and source-pinned.
 - `scripts/validate-skills.test.mjs`, `test/validate-skills.test.mjs` — validator unit, property, and fuzz tests.
+- `scripts/check-skill-exports.mjs`, `verify/exports/<skill>.json`, `test/skill-exports.test.mjs` — holds each pinned skill to the published package it documents: every import, `Name.member`, and subpath must be in the manifest, and every example with `// =>` output must be the text that was run.
 - `test/adversarial-fuzz.test.mjs` — regression tests for every fixed validator defect, complexity guards, and fixed-seed runs of every fuzz target.
 - `test/fuzz/lib.mjs`, `test/fuzz/campaign.mjs` — seeded fuzz targets (differential against the legacy regex scanners, round-trip, havoc) and the long-campaign runner.
 - `verify/lean/` — Lean 4.35.0 project: `SkillsSpec` (executable specification), `SkillsVerify` (theorems and axiom audit), and the `skills-lean-ref` oracle executable.
@@ -38,11 +39,13 @@ Guidance for contributors and autonomous coding agents working in `evmts/skills`
 8. **Zero drift** — a change to a pinned validator declaration fails `verify/smt/run_smt_suite.py` until you re-review the SMT model and run `--update-pins`. A new filesystem, network, process, or regex boundary fails `scripts/check-safety-audit.py` until `SAFETY.md` has an audited row for it.
 9. **Proof hygiene** — zero `sorry`, `admit`, `axiom`, or `native_decide` in `verify/lean/`; every theorem is listed in `SkillsVerify/Audit.lean`.
 10. **Measured numbers only** — every count and timing in `README.md` and `SAFETY.md` must come from a real run of the commands below.
+11. **Skills match the published package** — after any change to a pinned skill, run `node scripts/check-skill-exports.mjs`. If it reports a stale example or a name that is not in the manifest, regenerate the manifest as [`docs/authoring-skills.md`](./docs/authoring-skills.md) describes; never edit `verify/exports/*.json` by hand. A skill that is not pinned must be listed in `UNVERIFIED_SKILLS` with its tracking issue.
 
 ## Verification Commands
 
 ```bash
-node --test scripts/validate-skills.test.mjs test/validate-skills.test.mjs test/adversarial-fuzz.test.mjs  # Unit, property, regression & fuzz tests
+node --test scripts/validate-skills.test.mjs test/validate-skills.test.mjs test/adversarial-fuzz.test.mjs test/skill-exports.test.mjs  # Unit, property, regression & fuzz tests
+node scripts/check-skill-exports.mjs                # Skill imports, members, subpaths & example pins vs verify/exports
 node scripts/validate-skills.mjs                    # Fast structural, budget & link check
 node scripts/validate-skills.mjs --check-urls       # Full validation including live HTTP/npm probes
 python3 scripts/check-safety-audit.py --stats       # SAFETY.md zero-drift audit

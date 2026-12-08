@@ -13,7 +13,8 @@ fail=0
 step() { echo; echo "##### GATE: $1"; shift; if "$@"; then echo "##### PASS"; else echo "##### FAIL"; fail=1; fi; }
 export PYTHONDONTWRITEBYTECODE=1
 echo "toolchain: node $(node --version), $(python3 --version), $(z3 --version), $(lean --version | cut -c1-21)"
-step tests node --test scripts/validate-skills.test.mjs test/validate-skills.test.mjs test/adversarial-fuzz.test.mjs
+step tests node --test scripts/validate-skills.test.mjs test/validate-skills.test.mjs test/adversarial-fuzz.test.mjs test/skill-exports.test.mjs
+step skill-exports node scripts/check-skill-exports.mjs
 step structural node scripts/validate-skills.mjs
 step safety-selftest python3 scripts/check-safety-audit.py --self-test
 step safety-audit python3 scripts/check-safety-audit.py --stats

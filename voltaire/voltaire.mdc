@@ -22,7 +22,7 @@ import * as Uint from '@tevm/voltaire/Uint';
 import { Hex } from '@tevm/voltaire/Hex';
 import { Abi } from '@tevm/voltaire/Abi';
 import { Wei, Gwei, Ether } from '@tevm/voltaire/Denomination';
-import { Transaction } from '@tevm/voltaire/Transaction';
+import * as Transaction from '@tevm/voltaire/Transaction';
 import { Keccak256 } from '@tevm/voltaire/Keccak256';
 import { Secp256k1 } from '@tevm/voltaire/Secp256k1';
 import { EIP712 } from '@tevm/voltaire/EIP712';
@@ -72,11 +72,21 @@ Gwei.toWei(Gwei("30"))
 ### ABI (`@tevm/voltaire/Abi`)
 ```typescript
 const erc20 = Abi(abiItems);
-erc20.encode('transfer', [to, amount]);
-erc20.decode('balanceOf', returnData);
-Abi.encodeFunction(abi, 'transfer', [to, amount]);
-Abi.decodeLog(abi, data, topics);
+erc20.encode('transfer', [to, amount]);   // Uint8Array
+erc20.decode('balanceOf', returnData);    // unknown[]
+erc20.decodeData(calldata);               // { functionName, args }
 ```
+
+```typescript
+import { encodeFunction, decodeFunction, decodeLog, encodePacked } from '@tevm/voltaire/Abi';
+
+encodeFunction(abi, 'transfer', [to, amount]); // hex
+decodeFunction(abi, calldata);                 // { name, params }
+decodeLog(abi, { data, topics });              // { event, params }
+encodePacked(['uint8', 'uint16'], [1, 2]);     // hex
+```
+
+These four are exports of `@tevm/voltaire/Abi`, not members of `Abi`. Import `@tevm/voltaire/Uint` and `@tevm/voltaire/Transaction` with `import * as`: neither has a named `Uint` or `Transaction` export.
 
 ### Cryptography (`@tevm/voltaire/Keccak256`, `/Secp256k1`, `/EIP712`)
 ```typescript

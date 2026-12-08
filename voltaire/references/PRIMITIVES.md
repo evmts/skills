@@ -1,6 +1,6 @@
 # Voltaire Primitives & Crypto Reference
 
-Verified subpath exports and APIs for `@tevm/voltaire`.
+Subpath exports and APIs of `@tevm/voltaire` 0.6.1. Every subpath, import, and `Name.member` below exists in that release.
 
 ## Backends
 
@@ -62,7 +62,7 @@ import { Address } from '@tevm/voltaire/Address';
 Address.from(hex | Uint8Array | bigint | number)
 Address.fromHex(hex)
 Address.fromBytes(bytes)
-Address.fromPublicKey(x, y)
+Address.fromPublicKey(publicKeyBytes)   // or (x, y) as bigints
 Address.fromPrivateKey(privateKeyBytes)
 Address.toHex(addr)
 Address.toChecksummed(addr)
@@ -80,19 +80,21 @@ Address.calculateCreate2Address(sender, salt, initCode)
 ```typescript
 import * as PrivateKey from '@tevm/voltaire/PrivateKey';
 
-PrivateKey.from(hex)
+PrivateKey.from(hex)                 // 32-byte branded key
 PrivateKey.fromBytes(bytes)
-PrivateKey.toHex(privKey)
-PrivateKey.toPublicKey(privKey)
-PrivateKey.toAddress(privKey)
-PrivateKey.sign(privKey, messageHash)
+PrivateKey.toHex(hex)                // the four below take the key as a hex string
+PrivateKey.toPublicKey(hex)
+PrivateKey.toAddress(hex)
+PrivateKey.sign(hex, messageHash)
 ```
+
+For key bytes, use `Address.fromPrivateKey(bytes)`.
 
 ```typescript
 import * as PublicKey from '@tevm/voltaire/PublicKey';
 
 PublicKey.from(hex | Uint8Array)
-PublicKey.fromPrivateKey(privKey)
+PublicKey.fromPrivateKey(privateKeyBytes)
 PublicKey.toHex(pubKey)
 PublicKey.toAddress(pubKey)
 PublicKey.compress(pubKey)
@@ -132,18 +134,20 @@ Ether.toWei(Ether("1.5"));
 ## Encoding (`@tevm/voltaire/Abi`, `@tevm/voltaire/Rlp`)
 
 ```typescript
-import { Abi } from '@tevm/voltaire/Abi';
+import { Abi, encodeFunction, decodeFunction, decodeLog, encodePacked } from '@tevm/voltaire/Abi';
 
 const contract = Abi(abiItems);
-contract.encode(functionName, args);
-contract.decode(functionName, returnData);
+contract.encode(functionName, args);        // Uint8Array
+contract.decode(functionName, returnData);  // unknown[], returnData is a Uint8Array
+contract.decodeData(calldata);              // { functionName, args }
+contract.parseLogs(logs);                   // [{ eventName, args }]
 
-Abi.encodeFunction(abi, functionName, args);
-Abi.decodeFunction(abi, calldata);
-Abi.decodeData(abi, calldata);
-Abi.decodeLog(abi, data, topics);
-Abi.encodePacked(types, values);
 Abi.parseHumanReadable(signatures);
+
+encodeFunction(abi, functionName, args);    // hex
+decodeFunction(abi, calldata);              // { name, params }
+decodeLog(abi, { data, topics });           // { event, params }
+encodePacked(types, values);                // hex
 ```
 
 ```typescript
@@ -157,7 +161,7 @@ Rlp.decode(bytes);
 
 | Subpath | Description |
 |---------|-------------|
-| `@tevm/voltaire/Transaction` | Legacy, EIP-2930, EIP-1559, EIP-4844, EIP-7702 (`serialize`, `deserialize`, `hash`, `getSigningHash`, `getSender`, `detectType`, `fromRpc`, `toRpc`) |
+| `@tevm/voltaire/Transaction` | Import with `import * as Transaction`. Legacy, EIP-2930, EIP-1559, EIP-4844, EIP-7702 (`serialize`, `deserialize`, `hash`, `getSigningHash`, `getSender`, `detectType`, `fromRpc`, `toRpc`) |
 | `@tevm/voltaire/AccessList` | EIP-2930 storage access lists (`AccessList.from`, `AccessList.toBytes`, `AccessList.merge`) |
 | `@tevm/voltaire/Authorization` | EIP-7702 EOA delegation (`hash`, `sign`, `verify`, `validate`, `getGasCost`) |
 | `@tevm/voltaire/Blob` | EIP-4844 blob primitives |

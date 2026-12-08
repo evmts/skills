@@ -67,6 +67,18 @@ alwaysApply: false
 - **External URLs**: All external links in `metadata.{docs,github}`, markdown links, and bare URLs are checked in CI via `node scripts/validate-skills.mjs --check-urls` (npm package links are probed against the npm registry).
 - **Banned stale APIs**: Do not reference legacy v1 APIs (`Provider.http`, `Contract.fromAbi`, `Address.toChecksum`, `Keccak256.hashText`), nonexistent `@tevm/voltaire/*` subpaths, or deprecated repo/docs URLs.
 - **README catalog parity**: Add a row for your new skill in the Skills table in [`README.md`](../README.md).
+- **Published package parity**: A skill listed in `PINNED_SKILLS` in [`scripts/check-skill-exports.mjs`](../scripts/check-skill-exports.mjs) is held to a manifest of the published package in `verify/exports/<skill>.json`. Every `import ... from '<package>/<subpath>'` (one statement per line), every `Name.member` on an imported name, and every subpath named in prose must be in the manifest. Type-only imports are not checked; type-check them with `tsc` when you add one.
+- **Examples that state output**: End a line with `// => <output>` to state what a `console.log` prints. A block with such a line is run as a whole when the manifest is regenerated, and its printed lines must equal its `// =>` comments in order. Keep those blocks offline and pure: no network, keys, signing, or transactions. A block without `// =>` is only checked for imports and members.
+
+To regenerate a manifest after you change a pinned skill or the package releases a new version, install the package in a throwaway directory and run `--update` there. It executes the skill's example blocks, so use a sandbox:
+
+```bash
+mkdir /tmp/skill-check && cd /tmp/skill-check && npm init -y
+npm install --ignore-scripts @tevm/voltaire@0.6.1
+node <repository>/scripts/check-skill-exports.mjs --update /tmp/skill-check   # Node >= 22.18
+```
+
+`--update` writes the manifest only when every example printed its stated output. Update the version the skill names in its text in the same change.
 
 Link forms the validator checks (this fence starts in column 0, so its contents are skipped):
 
@@ -82,7 +94,10 @@ Before committing a new or updated skill (using Jujutsu `jj`), run:
 
 ```bash
 # Run unit, property, regression, and seeded fuzz tests
-node --test scripts/validate-skills.test.mjs test/validate-skills.test.mjs test/adversarial-fuzz.test.mjs
+node --test scripts/validate-skills.test.mjs test/validate-skills.test.mjs test/adversarial-fuzz.test.mjs test/skill-exports.test.mjs
+
+# Check imports, members, subpaths, and example pins against verify/exports
+node scripts/check-skill-exports.mjs
 
 # Validate frontmatter, budgets, relative links, README catalog, and banned APIs
 node scripts/validate-skills.mjs

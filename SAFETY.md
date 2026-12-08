@@ -9,14 +9,14 @@ The linter recomputes every value in this table and fails when the documented va
 <!-- SAFETY-SUMMARY:BEGIN -->
 | Metric | Audited & Enforced Value |
 | --- | ---: |
-| Production files with safety boundaries | **11** |
-| Audited `(file, scope)` entries | **48** |
-| Tracked boundary operations | **196** |
-| Operations by kind | **fs-read 43, fs-write 19, net 1, spawn 5, proc 47, regex 77, ci-job 4** |
-| Scopes backed by `[FV]` (Lean 4 / SMT-LIB2) | **3 / 48** |
-| Scopes backed by `[FUZZ]` (seeded and differential fuzzing) | **13 / 48** |
-| Scopes backed by `[TEST]` (deterministic tests, self-tests, CI gates) | **48 / 48** |
-| Scopes backed by `[ARG]` (written safety argument) | **48 / 48** |
+| Production files with safety boundaries | **12** |
+| Audited `(file, scope)` entries | **53** |
+| Tracked boundary operations | **215** |
+| Operations by kind | **fs-read 49, fs-write 22, net 1, spawn 7, proc 55, regex 77, ci-job 4** |
+| Scopes backed by `[FV]` (Lean 4 / SMT-LIB2) | **3 / 53** |
+| Scopes backed by `[FUZZ]` (seeded and differential fuzzing) | **13 / 53** |
+| Scopes backed by `[TEST]` (deterministic tests, self-tests, CI gates) | **53 / 53** |
+| Scopes backed by `[ARG]` (written safety argument) | **53 / 53** |
 <!-- SAFETY-SUMMARY:END -->
 
 ## 1. Proof tiers
@@ -38,6 +38,7 @@ The linter rejects a higher tier that does not cite an existing evidence file of
 | Filesystem | `validateSkills`, `walkFiles` | Read-only. No symbolic link is followed. A link target is probed only after it is proved to be under the repository root. |
 | Network | `validateSkills` under `--check-urls` | HEAD, then GET only for a 403 or 405. 10 second timeout, 8 concurrent probes, no credentials, bodies unread. Verdict is fail-closed. |
 | Child processes | benchmark cold samples, Lean oracle, Z3, `lake` | Fixed argument vectors and no shell. A non-zero exit, timeout, or malformed output fails the caller. |
+| Skill examples (repository content that is executed) | [`scripts/check-skill-exports.mjs`](scripts/check-skill-exports.mjs) under `--update` | Maintainer-run only; no workflow passes `--update`. Each example block of a pinned skill runs in a child `node` in a directory the caller chose, with no shell and an environment of `PATH` and `FORCE_COLOR`. The static check that CI runs reads files and executes nothing. |
 | Prototype chain | `parseFrontmatterStrict` | The `__proto__` key is rejected, so required fields must be own properties. |
 
 ## 3. Findings and fixes
@@ -88,6 +89,11 @@ Operation kinds: `fs-read`, `fs-write`, `net`, `spawn`, `proc` (`process.*`, `sy
 | `scripts/check-safety-audit.py` | `scan_repo` | fs-read×1 | [TEST] [ARG] | `scripts/check-safety-audit.py`, `.github/workflows/ci.yml` | Reads each production source file as UTF-8 text and scans it; nothing read is executed or imported. A decode error raises and fails the lint. |
 | `scripts/check-safety-audit.py` | `self_test` | fs-write×6 regex×1 | [TEST] [ARG] | `scripts/check-safety-audit.py`, `.github/workflows/ci.yml` | Writes fixture files only inside a fresh `tempfile.TemporaryDirectory`, which is removed when each case ends. The fixtures are string constants in the script and the repository itself is never modified. |
 | `scripts/check-safety-audit.py` | `table_rows` | regex×2 | [TEST] [ARG] | `scripts/check-safety-audit.py`, `.github/workflows/ci.yml` | Splits one markdown table line on unescaped pipes and recognizes separator cells with a full-match pattern of dashes and colons. Both patterns are linear and run on single lines of `SAFETY.md`. |
+| `scripts/check-skill-exports.mjs` | `<module>` | proc×5 | [TEST] [ARG] | `test/skill-exports.test.mjs`, `.github/workflows/ci.yml` | The CLI block runs only when the file is the process entry point. It reads `process.argv` for the single `--update <dir>` option, prints one error per line, and exits 1 on any error, so a skill that names an export the manifest lacks fails CI. Without `--update` it only reads files. |
+| `scripts/check-skill-exports.mjs` | `checkRepo` | fs-read×2 | [TEST] [ARG] | `test/skill-exports.test.mjs`, `.github/workflows/ci.yml` | Reads `verify/exports/<skill>.json` for each name in the constant `PINNED_SKILLS`, read-only. A missing manifest is an error, so deleting one cannot turn the check into a pass. The manifest is parsed as JSON and only compared with strings; nothing in it is executed. |
+| `scripts/check-skill-exports.mjs` | `readSkillFiles` | fs-read×3 | [TEST] [ARG] | `test/skill-exports.test.mjs`, `.github/workflows/ci.yml` | Walks one skill directory under the repository root with `lstatSync`, so no symbolic link is followed, and reads only regular `.md` and `.mdc` files as text. The directory name comes from the constant `PINNED_SKILLS`, never from input. |
+| `scripts/check-skill-exports.mjs` | `runIn` | fs-write×2 spawn×1 proc×2 | [TEST] [ARG] | `test/skill-exports.test.mjs`, `scripts/check-skill-exports.mjs` | Reached only under `--update`, which a maintainer runs by hand and no workflow runs. It writes one example block of a pinned skill to a fixed file name in the directory the caller chose, runs it with `process.execPath` and a fixed argument vector, no shell, a 120 second timeout, and an environment of `PATH` and `FORCE_COLOR` only, then removes the file. The example is repository content and it does execute: run `--update` in a throwaway directory or sandbox. |
+| `scripts/check-skill-exports.mjs` | `updateSkill` | fs-read×1 fs-write×1 spawn×1 proc×1 | [TEST] [ARG] | `test/skill-exports.test.mjs`, `scripts/check-skill-exports.mjs` | Reached only under `--update`. It runs one child `node` with a constant script that imports the package subpaths the skill names from the caller's directory and prints their export names; the child inherits the environment, so install the package with `--ignore-scripts` in a sandbox first. The manifest is written to `verify/exports/` only when every example printed its stated output and the static check passes, so a failed run leaves the checked-in manifest unchanged. |
 | `scripts/validate-skills.mjs` | `<module>` | proc×4 regex×1 | [FV] [FUZZ] [TEST] [ARG] | `verify/smt/proofs/slug_charset_path_safety.smt2`, `verify/lean/SkillsVerify/Slug.lean`, `test/fuzz/lib.mjs`, `verify/fuzz/lean-differential.mjs`, `scripts/validate-skills.test.mjs` | The CLI block runs only when the file is the process entry point, reads `process.argv` for the single `--check-urls` flag, never reads `process.env`, and exits 1 whenever the error list is non-empty. `SLUG_RE` is anchored at both ends with one character class per position and no nested quantifier, so it matches in linear time; accepted names are proved ASCII-only and free of path characters. |
 | `scripts/validate-skills.mjs` | `BANNED_PATTERNS` | regex×9 | [FUZZ] [TEST] [ARG] | `test/adversarial-fuzz.test.mjs`, `scripts/validate-skills.test.mjs`, `test/validate-skills.test.mjs` | Nine constant patterns, each a literal prefix followed by at most one flat alternation and no quantified group, so every `test` call is linear in the file size. The complexity-guard test pushes a hostile reference file through `validateSkills`, which runs all nine patterns on it, inside a fixed time budget. |
 | `scripts/validate-skills.mjs` | `extractMarkdownLinks` | regex×1 | [FUZZ] [TEST] [ARG] | `test/fuzz/lib.mjs`, `test/adversarial-fuzz.test.mjs`, `bench/validate-bench.mjs` | The inline scanner is a hand-written single pass with memoized forward scans, so unclosed brackets, destinations, angle targets, and titles cannot trigger re-scans. The one regular expression is anchored at the start of a single line and has no ambiguous repetition. Differential fuzzing requires identical output to the previous regex on quote-free input, and the benchmark parity gate repeats that check before timing. |

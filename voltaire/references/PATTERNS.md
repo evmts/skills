@@ -1,6 +1,6 @@
 # Voltaire Code Patterns
 
-Verified patterns for using `@tevm/voltaire` primitives and cryptography effectively.
+Patterns for `@tevm/voltaire` 0.6.1. Every import and `Name.member` exists in that release, and each example with `// =>` comments printed exactly that output.
 
 ## Pattern 1: Always Use Branded Constructors
 
@@ -9,8 +9,9 @@ Never pass raw unvalidated strings where branded types are expected:
 ```typescript
 import { Address, type AddressType } from '@tevm/voltaire/Address';
 import * as Uint from '@tevm/voltaire/Uint';
+import type { BrandedUint256 } from '@tevm/voltaire/Uint';
 
-function transfer(to: AddressType, amount: Uint.Type) {
+function transfer(to: AddressType, amount: BrandedUint256) {
   // Types guarantee validated values
 }
 
@@ -68,6 +69,7 @@ import { Keccak256 as NativeKeccak, Secp256k1 as NativeSecp } from '@tevm/voltai
 ```typescript
 import { Abi } from '@tevm/voltaire/Abi';
 import { Address } from '@tevm/voltaire/Address';
+import { Hex } from '@tevm/voltaire/Hex';
 
 const erc20 = Abi([
   {
@@ -84,13 +86,20 @@ const erc20 = Abi([
 
 const recipient = Address("0xd8da6bf26964af9d7eed9e03e53415d37aa96045");
 const calldata = erc20.encode('transfer', [Address.toHex(recipient), 1_000_000n]);
-const decoded = erc20.decode('transfer', returnData);
+console.log(Hex.fromBytes(calldata));
+// => 0xa9059cbb000000000000000000000000d8da6bf26964af9d7eed9e03e53415d37aa9604500000000000000000000000000000000000000000000000000000000000f4240
+
+const returnData = Hex.toBytes(Hex.from(`0x${"00".repeat(31)}01`));
+console.log(erc20.decode('transfer', returnData)); // => [ true ]
 ```
+
+`encode` returns bytes and `decode` takes bytes; convert with `Hex.fromBytes` and `Hex.toBytes`.
 
 ## Pattern 6: Event Log Decoding
 
 ```typescript
-import { Abi } from '@tevm/voltaire/Abi';
+import { decodeLog } from '@tevm/voltaire/Abi';
+import { Hex } from '@tevm/voltaire/Hex';
 
 const transferAbi = [
   {
@@ -104,20 +113,34 @@ const transferAbi = [
   },
 ] as const;
 
-const decoded = Abi.decodeLog(transferAbi, log.data, log.topics);
+const log = {
+  topics: [
+    Hex.from('0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'),
+    Hex.from('0x000000000000000000000000d8da6bf26964af9d7eed9e03e53415d37aa96045'),
+    Hex.from('0x000000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'),
+  ],
+  data: Hex.from('0x00000000000000000000000000000000000000000000000000000000000003e8'),
+};
+
+const decoded = decodeLog(transferAbi, log);
+console.log(decoded.event);        // => Transfer
+console.log(decoded.params.value); // => 1000n
 ```
+
+`decodeLog` is an export of `@tevm/voltaire/Abi` and takes the log as one `{ data, topics }` object.
 
 ## Pattern 7: EIP-712 Typed Data Signing & Verification
 
 ```typescript
 import { EIP712 } from '@tevm/voltaire/EIP712';
 import { Address } from '@tevm/voltaire/Address';
+import { Hex } from '@tevm/voltaire/Hex';
 
 const typedData = {
   domain: {
     name: 'MyApp',
     version: '1',
-    chainId: 1n,
+    chainId: 1 as never, // 0.6.1 brands this field and exports no constructor for it; 1 and 1n hash the same
     verifyingContract: Address("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"),
   },
   types: {
@@ -135,6 +158,11 @@ const typedData = {
   },
 };
 
+console.log(Hex.fromBytes(EIP712.hashTypedData(typedData)));
+// => 0xdb26262a47c3e0c6697658deebe356a49fbb25c4d4ac541e7fc0f33a49b96c3d
+```
+
+```typescript
 const signature = EIP712.signTypedData(typedData, privateKeyBytes);
 const isValid = EIP712.verifyTypedData(signature, typedData, expectedSigner);
 ```
@@ -157,10 +185,10 @@ const accessList = AccessList.from([
 ]);
 ```
 
-## Pattern 9: Message Signing & Recovery (`Keccak256` + `Secp256k1`)
+## Pattern 9: Message Signing & Recovery (`Hash` + `Secp256k1`)
 
 ```typescript
-import { Keccak256 } from '@tevm/voltaire/Keccak256';
+import { Hash } from '@tevm/voltaire/Hash';
 import { Secp256k1 } from '@tevm/voltaire/Secp256k1';
 import { Address, type AddressType } from '@tevm/voltaire/Address';
 
@@ -170,7 +198,7 @@ function verifySignedMessage(
   expectedSigner: AddressType
 ): boolean {
   const prefix = `\x19Ethereum Signed Message:\n${message.length}`;
-  const messageHash = Keccak256.hashString(prefix + message);
+  const messageHash = Hash.keccak256String(prefix + message);
   const pubKey = Secp256k1.recoverPublicKey(signature, messageHash);
   const recovered = Address.fromPublicKey(pubKey);
   return Address.equals(recovered, expectedSigner);
@@ -192,14 +220,17 @@ const displayEther = Wei.toEther(valueWei);
 ```typescript
 import { Bip39 } from '@tevm/voltaire/Bip39';
 import { HDWallet } from '@tevm/voltaire/HDWallet';
-import * as PrivateKey from '@tevm/voltaire/PrivateKey';
+import { Address } from '@tevm/voltaire/Address';
 
 const mnemonic = Bip39.generateMnemonic(128); // 12 words
 const seed = await Bip39.mnemonicToSeed(mnemonic);
 const root = HDWallet.fromSeed(seed);
 const child = HDWallet.derivePath(root, "m/44'/60'/0'/0/0");
-const privKey = PrivateKey.fromBytes(child.privateKey);
-const address = PrivateKey.toAddress(privKey);
+const privateKey = HDWallet.getPrivateKey(child); // Uint8Array, or null for a public-only key
+if (privateKey === null) throw new Error('no private key');
+const address = Address.fromPrivateKey(privateKey);
+console.log(mnemonic.split(' ').length);     // => 12
+console.log(Address.toHex(address).length);  // => 42
 ```
 
 ## Anti-Patterns to Avoid
