@@ -167,6 +167,7 @@ Each skill below is on the default branch of its repository and was listed under
 | [`voltaire`](./voltaire/SKILL.md) | `npx skills add evmts/skills --skill voltaire` | Ethereum primitives and cryptography | Hosted docs search over HTTP, command below |
 | [`tevm`](https://github.com/evmts/tevm/blob/main/skills/tevm/SKILL.md) | `npx skills add evmts/tevm --skill tevm` | TypeScript Ethereum node | None published |
 | [`tevm-effect`](https://github.com/evmts/tevm-effect/blob/main/skills/tevm-effect/SKILL.md) | `npx skills add evmts/tevm-effect` | Effect-native Tevm | None |
+| [`tevm-compiler`](https://github.com/evmts/compiler/blob/main/skills/tevm-compiler/SKILL.md) | `npx skills add evmts/compiler` | Inspect compiler artifacts from a local checkout | None |
 | [`tevm-chains`](https://github.com/evmts/chains/blob/main/skills/tevm-chains/SKILL.md) | `npx skills add evmts/chains` | Chain definitions | None |
 | [`zevm`](https://github.com/evmts/zevm/blob/main/skills/zevm/SKILL.md) | `npx skills add evmts/zevm --skill zevm` | Zig execution node | `zevm mcp` over stdio, built from a checkout |
 | [`ape-zevm`](https://github.com/evmts/ape-zevm/blob/main/skills/ape-zevm/SKILL.md) | `npx skills add evmts/ape-zevm` | Ape tests on a ZEVM node | None |
