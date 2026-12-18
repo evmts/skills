@@ -4,7 +4,7 @@ description: >
   Voltaire (@tevm/voltaire) Ethereum primitives and cryptography library. Use for branded
   types (Address, Uint, Hex, Denomination), ABI encoding, RLP serialization, EIP-712,
   transactions, and Pure TS / WASM / Native Zig crypto backends.
-  For Effect 4 typed-error services, providers, and contract registries, use voltaire-effect.
+  For Effect 3 typed-error services, providers, and contract registries, use voltaire-effect.
 license: MIT
 compatibility: Claude Code, Codex, Amp, Cursor
 metadata:
@@ -23,7 +23,7 @@ Checked against `@tevm/voltaire` 0.6.1: every import and `Name.member` below exi
 ## When to Use
 
 - **Use `voltaire`**: Branded primitives, encoding/decoding (ABI, RLP), denomination safety (`Wei`/`Gwei`/`Ether`), EIP-712, SIWE, transaction serialization, and cryptography (`Keccak256`, `Secp256k1`, `Bls12381`, `KZG`, post-quantum `ML-DSA`/`ML-KEM`).
-- **Use `voltaire-effect`**: Composable Effect 4 pipelines with typed errors, `HttpProvider`/`BatchTransport`, `Signer`, `Contract`, `makeContractRegistry`, and reorg-aware streams.
+- **Use `voltaire-effect`**: Composable Effect 3 pipelines with typed errors, `HttpProviderFetch`/`RpcBatch`, `Signer`, `Contract`, `makeContractRegistry`, and block/event streams.
 
 ## Installation
 
@@ -280,4 +280,4 @@ See [references/PATTERNS.md](./references/PATTERNS.md) for verified TypeScript p
 
 ## Related
 
-- Use [voltaire-effect](../voltaire-effect/SKILL.md) for Effect 4 providers, signers, contracts, and streams
+- Use [voltaire-effect](../voltaire-effect/SKILL.md) for Effect 3 providers, signers, contracts, and streams

@@ -14,7 +14,7 @@ Cross-platform AI agent skills for [Voltaire](https://voltaire.tevm.sh) (`@tevm/
 | Skill | Version | Compatibility | Cursor Rule | References | Description | Checked against |
 | --- | --- | --- | --- | --- | --- | --- |
 | [`voltaire`](./voltaire/SKILL.md) | 2.0 | Claude Code, Codex, Amp, Cursor | [`voltaire.mdc`](./voltaire/voltaire.mdc) | [`PRIMITIVES.md`](./voltaire/references/PRIMITIVES.md), [`PATTERNS.md`](./voltaire/references/PATTERNS.md) | Core Ethereum primitives & cryptography (`@tevm/voltaire`: Address, Uint, Hex, Abi, Rlp, Denomination, EIP-712, WASM/Native backends) | `@tevm/voltaire` 0.6.1: every import, member, and subpath, and 13 examples that were run ([manifest](./verify/exports/voltaire.json)) |
-| [`voltaire-effect`](./voltaire-effect/SKILL.md) | 2.0 | Claude Code, Codex, Amp, Cursor | [`voltaire-effect.mdc`](./voltaire-effect/voltaire-effect.mdc) | [`SERVICES.md`](./voltaire-effect/references/SERVICES.md), [`CONTRACT.md`](./voltaire-effect/references/CONTRACT.md) | Effect 4 integration (`voltaire-effect`: `HttpProvider`, `SignerFromPrivateKey`, `Contract`, `makeContractRegistry`, typed errors, streams) | Nothing yet. 47 of its imports fail on `voltaire-effect` 1.0.1, the latest release ([#1](https://github.com/evmts/skills/issues/1)) |
+| [`voltaire-effect`](./voltaire-effect/SKILL.md) | 1.0.1 | Claude Code, Codex, Amp, Cursor | [`voltaire-effect.mdc`](./voltaire-effect/voltaire-effect.mdc) | [`SERVICES.md`](./voltaire-effect/references/SERVICES.md), [`CONTRACT.md`](./voltaire-effect/references/CONTRACT.md) | Effect 3 integration (`voltaire-effect`: `HttpProviderFetch`, `Signer`, `Contract`, `makeContractRegistry`, typed errors, crypto, streams) | `voltaire-effect` 1.0.1: every import, member, and subpath, and 10 examples that were run ([manifest](./verify/exports/voltaire-effect.json)) |
 
 ## Installation
 
@@ -93,7 +93,7 @@ git submodule add https://github.com/evmts/skills skills
 
 ```text
 /voltaire         # Load Voltaire primitives guidance
-/voltaire-effect  # Load Effect 4 integration guidance
+/voltaire-effect  # Load Effect 3 integration guidance
 ```
 
 Skills auto-invoke when Claude detects relevant context.
@@ -122,8 +122,8 @@ Every number below was measured on 2026-12-06 in 4-vCPU Cloudflare containers (N
 
 | Gate | Command | Measured result |
 | --- | --- | --- |
-| Unit, property, regression & fuzz tests | `node --test scripts/validate-skills.test.mjs test/validate-skills.test.mjs test/adversarial-fuzz.test.mjs test/skill-exports.test.mjs` | 39 tests, 39 pass. Includes a regression test for each of the 9 defects in [`SAFETY.md`](./SAFETY.md) and a 512 KiB complexity guard for every scanner |
-| Skill exports and examples | `node scripts/check-skill-exports.mjs` | 1 pinned skill, 0 errors against [`verify/exports/voltaire.json`](./verify/exports/voltaire.json): `@tevm/voltaire` 0.6.1, 66 subpaths, 13 examples that were run. On the skill text of 2026-12-06 the same check reports 16 errors |
+| Unit, property, regression & fuzz tests | `node --test scripts/validate-skills.test.mjs test/validate-skills.test.mjs test/adversarial-fuzz.test.mjs test/skill-exports.test.mjs` | 40 tests, 40 pass. Includes a regression test for each of the 9 defects in [`SAFETY.md`](./SAFETY.md), issue [#1](https://github.com/evmts/skills/issues/1), and a 512 KiB complexity guard for every scanner |
+| Skill exports and examples | `node scripts/check-skill-exports.mjs` | 2 pinned skills, 0 errors against [`verify/exports/voltaire.json`](./verify/exports/voltaire.json) (`@tevm/voltaire` 0.6.1, 66 subpaths, 13 examples) and [`verify/exports/voltaire-effect.json`](./verify/exports/voltaire-effect.json) (`voltaire-effect` 1.0.1, 4 subpaths, 10 examples) |
 | Lean 4 proofs | `(cd verify/lean && lake build)` | 9 modules, 41 theorems, 24 non-vacuity examples, 0 `sorry`/`admit`/`axiom`/`native_decide`, 0 warnings |
 | Lean axiom audit | `python3 scripts/check-lean-hygiene.py --axioms` | 41 of 41 theorems depend only on `propext`, `Classical.choice`, `Quot.sound` |
 | SMT-LIB2 proofs | `python3 verify/smt/run_smt_suite.py` | 6 proofs, 22 `unsat` goals, 7 non-vacuity queries, 10 source pins, 16 anchors, 0 drift |

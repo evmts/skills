@@ -20,6 +20,9 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = PINNED_SKILLS.voltaire;
 const manifest = JSON.parse(readFileSync(join(root, "verify/exports/voltaire.json"), "utf8"));
 const files = readSkillFiles(root, "voltaire");
+const effectPkg = PINNED_SKILLS["voltaire-effect"];
+const effectManifest = JSON.parse(readFileSync(join(root, "verify/exports/voltaire-effect.json"), "utf8"));
+const effectFiles = readSkillFiles(root, "voltaire-effect");
 
 /** Errors of the real skill after `edit` rewrites one of its files. */
 function errorsAfter(file, edit) {
@@ -29,10 +32,22 @@ function errorsAfter(file, edit) {
   return checkSkill(new Map([...files, [file, after]]), manifest, pkg);
 }
 
+/** Errors of the real voltaire-effect skill after `edit` rewrites one of its files. */
+function effectErrorsAfter(file, edit) {
+  const before = effectFiles.get(file);
+  const after = edit(before);
+  assert.notEqual(after, before, `the edit must change ${file}`);
+  return checkSkill(new Map([...effectFiles, [file, after]]), effectManifest, effectPkg);
+}
+
 test("pinned skills match their manifests", () => {
   assert.deepEqual(checkRepo(root), []);
-  assert.equal(manifest.package, pkg);
-  assert.match(files.get("voltaire/SKILL.md"), new RegExp(`\`${pkg}\` ${manifest.version.replaceAll(".", "\\.")}`));
+  for (const [skill, skillPkg] of Object.entries(PINNED_SKILLS)) {
+    const skillManifest = JSON.parse(readFileSync(join(root, `verify/exports/${skill}.json`), "utf8"));
+    const skillFiles = readSkillFiles(root, skill);
+    assert.equal(skillManifest.package, skillPkg);
+    assert.match(skillFiles.get(`${skill}/SKILL.md`), new RegExp(`\`${skillPkg}\` ${skillManifest.version.replaceAll(".", "\\.")}`));
+  }
 });
 
 test("every skill directory is pinned or listed as unverified", () => {
@@ -52,6 +67,21 @@ test("the imports the skill shipped with on 2026-12-05 are rejected", () => {
   }
   const type = errorsAfter("voltaire/references/PATTERNS.md", (s) => s.replace("amount: BrandedUint256", "amount: Uint.Type"));
   assert.ok(type.some((e) => e.includes("'Uint.Type' is not on '@tevm/voltaire/Uint'")), type.join("\n"));
+});
+
+test("the voltaire-effect imports and subpaths from issue #1 are rejected", () => {
+  for (const missing of ["ERC20_ABI", "FallbackProvider", "SignerFromPrivateKey", "withRpcRetry"]) {
+    const errors = effectErrorsAfter("voltaire-effect/SKILL.md", (s) =>
+      s.replace("import { Contract, TestProvider } from 'voltaire-effect';", `import { Contract, ${missing} } from 'voltaire-effect';`),
+    );
+    assert.ok(errors.some((e) => e.includes(`'voltaire-effect' has no export named '${missing}'`)), `${missing}: ${errors.join("\n")}`);
+  }
+  for (const subpath of ["voltaire-effect/errors", "voltaire-effect/streams", "voltaire-effect/transport", "voltaire-effect/contract"]) {
+    const errors = effectErrorsAfter("voltaire-effect/SKILL.md", (s) => `${s}\nSee \`${subpath}\`.\n`);
+    assert.ok(errors.some((e) => e.includes(`'${subpath}' is not a subpath`)), `${subpath}: ${errors.join("\n")}`);
+  }
+  const mutated = effectErrorsAfter("voltaire-effect/SKILL.md", (s) => s.replace("// => 4660n\n", "// => 9999n\n"));
+  assert.ok(mutated.some((e) => e.includes("differs from the text that was run")), mutated.join("\n"));
 });
 
 test("an unknown subpath is rejected in an import and in prose", () => {

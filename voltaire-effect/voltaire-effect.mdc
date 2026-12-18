@@ -1,17 +1,17 @@
 ---
-description: Voltaire-Effect - Effect 4 integration for Voltaire with typed errors, HttpProvider/Signer services, Contract registries, and streams
+description: Voltaire-Effect (1.0.1) - Effect 3 integration for Voltaire with typed errors, HttpProviderFetch/Signer services, Contract registries, and streams
 globs: ["**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx"]
 alwaysApply: false
 ---
 
 # Voltaire-Effect
 
-Effect 4 integration for `@tevm/voltaire` with typed errors, providers, signers, contract registries, and reorg-aware streams.
+Effect 3 integration for `@tevm/voltaire` (`voltaire-effect` 1.0.1) with typed errors, providers, signers, contract registries, crypto services, and block/event streams.
 
 ## Installation
 
 ```bash
-npm install voltaire-effect effect @tevm/voltaire
+npm install voltaire-effect effect @effect/platform @tevm/voltaire
 ```
 
 ## Core Pattern: Typed Effects
@@ -20,12 +20,12 @@ Every operation returns `Effect<A, E, R>`:
 
 ```typescript
 import { Effect } from 'effect';
-import { HttpProvider, getBalance } from 'voltaire-effect';
+import { HttpProviderFetch, getBalance } from 'voltaire-effect';
 
 const balance = getBalance("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
 
 await Effect.runPromise(
-  balance.pipe(Effect.provide(HttpProvider("https://eth.llamarpc.com")))
+  balance.pipe(Effect.provide(HttpProviderFetch("https://eth.llamarpc.com")))
 );
 ```
 
@@ -33,70 +33,89 @@ await Effect.runPromise(
 
 ```typescript
 import { Effect } from 'effect';
-import { ERC20_ABI, HttpProvider, makeContractRegistry } from 'voltaire-effect';
+import { ContractRegistryService, HttpProviderFetch, makeContractRegistry } from 'voltaire-effect';
+
+const erc20Abi = [
+  { type: "function", name: "balanceOf", stateMutability: "view", inputs: [{ type: "address" }], outputs: [{ type: "uint256" }] },
+] as const;
 
 const Contracts = makeContractRegistry({
-  USDC: { abi: ERC20_ABI, address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" },
-  ERC20: { abi: ERC20_ABI }, // factory: call ERC20.at(address)
+  USDC: { abi: erc20Abi, address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" },
+  Token: { abi: erc20Abi }, // factory: call Token.at(address)
 });
 
 const program = Effect.gen(function* () {
-  const { USDC, ERC20 } = yield* Contracts.Service;
-  const weth = yield* ERC20.at("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+  const { USDC, Token } = yield* ContractRegistryService;
+  const weth = yield* Token.at("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
   return yield* Effect.all([
-    USDC.read.balanceOf(owner),
-    weth.read.balanceOf(owner),
+    USDC.read.balanceOf("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"),
+    weth.read.balanceOf("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"),
   ]);
 }).pipe(
-  Effect.provide(Contracts.layer),
-  Effect.provide(HttpProvider("https://eth.llamarpc.com"))
+  Effect.provide(Contracts),
+  Effect.provide(HttpProviderFetch("https://eth.llamarpc.com"))
 );
 ```
 
 ## Services & Layers
 
 ### Providers & Transports
+
 ```typescript
-HttpProvider("https://eth.llamarpc.com")
-FallbackProvider([HttpTransport("https://rpc1..."), HttpTransport("https://rpc2...")])
-TestProvider(handlers)
+import { BrowserProvider, HttpProvider, HttpProviderFetch, TestProvider, makeProviderPlan } from 'voltaire-effect';
+
+HttpProviderFetch("https://eth.llamarpc.com"); // bundles FetchHttpClient.layer
+HttpProvider("https://eth.llamarpc.com");      // requires @effect/platform HttpClient
+BrowserProvider;                               // window.ethereum
+TestProvider({ eth_blockNumber: "0x1234" });   // static mock responses
+makeProviderPlan([{ url: "https://rpc1.example", attempts: 2 }, { url: "https://rpc2.example" }]);
 ```
 
 ### Signers
+
 ```typescript
-const AppLayer = SignerFromPrivateKey("0x...").pipe(
-  Layer.provideMerge(HttpProvider("https://eth.llamarpc.com"))
-);
+import { CryptoLive, HttpTransport, LocalAccount, Provider, Signer } from 'voltaire-effect';
+
+const signerLayer = Signer.fromPrivateKey("0x...", Provider);
+// Also compose Signer.Live + LocalAccount(privateKey) + Provider + HttpTransport(url) + CryptoLive
 ```
 
 ## Typed Errors
 
 ```typescript
 import { Effect } from 'effect';
+import { ContractCallError, TransportError } from 'voltaire-effect';
 
-usdc.simulate.transfer(to, amount).pipe(
-  Effect.catchTag("ContractRevertError", (e) =>
-    Effect.fail(new Error(`Reverted: ${e.message}`))
-  ),
-  Effect.catchTag("ContractCallError", (e) =>
-    Effect.fail(new Error(`RPC/call failure: ${e.message}`))
-  )
-);
+const recover = <A, R>(eff: Effect.Effect<A, ContractCallError | TransportError, R>) =>
+  eff.pipe(
+    Effect.catchTag("ContractCallError", (e) => Effect.fail(new Error(`Call failed: ${e.message}`))),
+    Effect.catchTag("TransportError", (e) => Effect.fail(new Error(`Transport failed: ${e.message}`)))
+  );
 ```
 
-## Composability & Config Overrides
+## Composability & FiberRef Config Overrides
 
 ```typescript
-import { Effect } from 'effect';
-import { withRpcTimeout, withRpcRetry, getBalance } from 'voltaire-effect';
+import { Effect, Schedule } from 'effect';
+import { getBalance, withRetrySchedule, withTimeout, withTracing, withoutCache } from 'voltaire-effect';
 
+const addr = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
 getBalance(addr).pipe(
-  withRpcTimeout("10 seconds"),
-  withRpcRetry({ maxRetries: 3 })
+  withTimeout("10 seconds"),
+  withRetrySchedule(Schedule.recurs(3)),
+  withTracing(true),
+  withoutCache
 );
 
-Effect.all([getBalance(a), getBalance(b)], { concurrency: 2 });
+Effect.all([getBalance(addr), getBalance(addr)], { concurrency: 2 });
 ```
+
+## Subpaths
+
+- `voltaire-effect` — Root barrel (primitives, standards, errors, crypto, services)
+- `voltaire-effect/primitives` — Effect Schemas for Ethereum primitives
+- `voltaire-effect/crypto` — `CryptoLive`, `KeccakService`, `Secp256k1Service`, `EIP712Service`, `Bip39Service`
+- `voltaire-effect/services` — Providers, transports, signers, contracts, ENS, chains, streams
 
 ## Docs
 

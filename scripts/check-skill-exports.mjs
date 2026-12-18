@@ -20,12 +20,13 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** Skills whose examples are held to a published package. */
-export const PINNED_SKILLS = Object.freeze({ voltaire: "@tevm/voltaire" });
+export const PINNED_SKILLS = Object.freeze({
+  voltaire: "@tevm/voltaire",
+  "voltaire-effect": "voltaire-effect",
+});
 
 /** Skills that are not held to a published package yet, each with the issue that tracks it. */
-export const UNVERIFIED_SKILLS = Object.freeze({
-  "voltaire-effect": "https://github.com/evmts/skills/issues/1",
-});
+export const UNVERIFIED_SKILLS = Object.freeze({});
 
 const OUTPUT_MARK = "// => ";
 const isWord = (c) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 36;

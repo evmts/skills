@@ -6,7 +6,7 @@ alwaysApply: false
 
 # Voltaire Primitives
 
-Use `@tevm/voltaire` for Ethereum primitives and cryptography. For Effect 4 providers, signers, contracts, and streams, use `voltaire-effect`.
+Use `@tevm/voltaire` for Ethereum primitives and cryptography. For Effect 3 providers, signers, contracts, and streams, use `voltaire-effect`.
 
 ## Installation
 

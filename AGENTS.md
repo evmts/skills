@@ -10,7 +10,7 @@ Guidance for contributors and autonomous coding agents working in `evmts/skills`
 ## Repository Layout
 
 - `voltaire/` — `@tevm/voltaire` Ethereum primitives & cryptography skill (`SKILL.md`, `voltaire.mdc`, `references/`).
-- `voltaire-effect/` — `voltaire-effect` Effect 4 services, contracts, signers, and streams skill (`SKILL.md`, `voltaire-effect.mdc`, `references/`).
+- `voltaire-effect/` — `voltaire-effect` Effect 3 services, contracts, signers, crypto, and streams skill (`SKILL.md`, `voltaire-effect.mdc`, `references/`).
 - `docs/authoring-skills.md` — canonical authoring guide for adding and maintaining skills.
 - `scripts/validate-skills.mjs` — zero-dependency structural, frontmatter, size-budget, relative-link, drift-pattern, and live-URL validator. Its decision kernels (`isSkillSlug`, `countLines`, `utf8ByteLength`, `isWithinSkillBudget`, `resolveRelativeLink`, `urlProbeVerdict`) are exported, proved, and source-pinned.
 - `scripts/validate-skills.test.mjs`, `test/validate-skills.test.mjs` — validator unit, property, and fuzz tests.
